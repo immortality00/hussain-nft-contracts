@@ -1,5 +1,11 @@
 # hussain-nft-contracts
 
+> Every work is a decision — light, movement, a moment that does not return, composed and held. Minted here, it
+> becomes a single record on the chain, registered by the artist and carried by its collector.
+>
+> To collect the Artwork is to hold that record, to witness the efforts, the struggles, the years of training and
+> failing, the evolution and the soul of the creator.
+
 The smart contracts behind Hussain Marzooq's collection on [hussain.art](https://hussain.art).
 Collectors buy directly from these contracts. No marketplace sits in between.
 

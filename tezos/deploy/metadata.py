@@ -12,6 +12,16 @@ import smartpy as sp
 SMARTPY_VERSION = "0.25.2"
 REPO = "https://github.com/immortality00/hussain-nft-contracts"
 
+# Hussain's statement (2026-11-29): the first words anyone reading these contracts sees, on an explorer or in
+# this source. The same words open the Hussain.Art Collector Licence v2.0 that every artwork carries.
+STATEMENT = (
+    "Every work is a decision — light, movement, a moment that does not return, composed and held. "
+    "Minted here, it becomes a single record on the chain, registered by the artist and carried by its collector."
+    "\n\n"
+    "To collect the Artwork is to hold that record, to witness the efforts, the struggles, the years of training "
+    "and failing, the evolution and the soul of the creator."
+)
+
 
 def utf8(text):
     """UTF-8 bytes of `text`, as SmartPy bytes."""
@@ -21,7 +31,7 @@ def utf8(text):
 def _common(name, description, interfaces):
     return {
         "name": name,
-        "description": description,
+        "description": STATEMENT + "\n\n" + description,
         "version": "2.0.0",
         "homepage": "https://hussain.art",
         "authors": ["Hussain Marzooq <https://hussain.art>"],
