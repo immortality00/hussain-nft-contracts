@@ -16,10 +16,11 @@ vulnerability**. Please don't open a public issue for anything that could put co
 - **Two wallets, one rule.** Changing an admin, a guardian, a minter or the payout wallet needs
   both wallets' votes for the same address, or one wallet's vote and 48 hours in which the other
   wallet can object. Each wallet can only change its own vote. Every vote emits an event, and
-  hussain.art will alert the owner on each one.
-- **hussain.art's part is not built yet.** The alerts, and the site's rules below (showing only
-  what it registered and wrote itself), come with the site's minting pages, before any mainnet
-  deployment. On Shadownet nothing of value is at stake.
+  hussain.art alerts the owner on each one.
+- **hussain.art's part is built.** Every 2 minutes the site reads the three contracts' events and,
+  once their block is final, alerts the owner by push and email: each vote, objection, new wallet or
+  minter and pause or resume of all sales on its own, every artwork change and sale in one summary
+  per check (since 2026-12-02). It shows only what it registered and wrote itself (the rules below).
 - **A floor price per artwork, fixed at registration and enforced by the permanent collection on
   every mint**, whichever minter sends it. The payment always goes on to the payout contract in
   the same operation.
@@ -70,16 +71,17 @@ wallet with both, then accept with the new one.
 - **A thief with the admin wallet can register a counterfeit** under a different metadata link (a
   link ever registered is refused, even after its artwork is retired, and a link must be the
   file's raw CIDv1, so a file has one link; but a copy of the file with any change has a new
-  one) and sell it, the money going to the owner's payout wallet. hussain.art will show only the artworks it registered itself and alert on every
+  one) and sell it, the money going to the owner's payout wallet. hussain.art shows only the artworks it registered itself and alerts on every
   registration; the owner then replaces the admin wallet with both wallets.
 - **A thief with the admin wallet can add history records**, which can never be removed: up to 500
-  bytes of text and an `ipfs://` or `https://` link each. hussain.art will show only the records
-  it wrote itself, and must escape the text it shows.
+  bytes of text and an `ipfs://` or `https://` link each. hussain.art shows only the records
+  it wrote itself, as plain text.
 - **Keep a little tez in the payout wallet, from before deployment on.** If it is ever emptied,
   Tezos deletes the account, and the next payment pays about 0.064 tez to create it again: a
   payer whose operation doesn't allow that storage, or can't pay it, fails, which could stop a
   purchase or a marketplace's royalty payment. Nothing in the payout contract refuses a payment,
-  but like any operation one still needs enough gas.
+  but like any operation one still needs enough gas. hussain.art alerts the owner when the payout
+  wallet, the admin wallet or the guardian holds under 1 tez.
 - **The admin of each contract is separate.** Changing wallets means changing all three
   contracts; hussain.art will do it in one signature per wallet.
 - **Fixed-price sales are first come, first served.** A bot can buy as fast as anyone, up to the
