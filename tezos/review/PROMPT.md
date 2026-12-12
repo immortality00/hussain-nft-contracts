@@ -13,7 +13,13 @@ artworks directly to collectors.
   SmartPy's FA2 library (`main.Fungible`, `main.OnchainviewBalanceOf`). `contracts/fa2_no_tez.py`
   holds the library's transfer, update_operators, balance_of and burn entry points, each with an
   added tez refusal; burn is owner-only.
-- **Commercial rights** (new in this version): a 1/1 can be registered with a commercial floor.
+- **A limit per wallet** (new in this version, Round 5): each listing on the sale contract sets
+  `max_per_wallet`. `buy` counts every copy the buyer (the direct caller, `sender`) has bought of
+  the artwork, over all its purchases, in the `bought` big map, and refuses a purchase that would
+  pass the limit (`WALLET_LIMIT`). The per-purchase limit is gone. Only `sale.py` and the `sale`
+  record in `types.py` changed since Round 4: the collection and payout contracts compile
+  byte-for-byte to the deployed v2.
+- **Commercial rights** (since Round 4): a 1/1 can be registered with a commercial floor.
   A minter calls `add_commercial_rights` to set the artwork's commercial rights mark for the
   wallet holding the copy, paying at least that floor. The mark belongs to the token and is never
   cleared. The sale contract sells the rights with the copy (`buy` with `commercial`) or later to
@@ -41,8 +47,7 @@ artworks directly to collectors.
 4. A buyer pays exactly price × quantity, or the purchase fails. No copy is ever minted, by any
    minter, for less than its artwork's floor: the collection checks it and sends the payment on
    to the payout contract, which sends it to the payout wallet, in the same operation. No
-   contract ever holds tez. (This check and payment moved into the collection after Round 3; no
-   reviewer has seen it yet.)
+   contract ever holds tez.
 5. A change of admin, guardian, minter or payout wallet happens only when both wallets voted for
    the same address, or when one wallet voted for it 48 hours ago and the other wallet has no vote
    that counts. Each wallet can only change its own vote. A change both wallets voted for uses up
@@ -64,6 +69,12 @@ artworks directly to collectors.
     pays exactly the copy's price plus the commercial price, or later exactly the commercial
     price, or the purchase fails. Only the admin sets or removes a commercial price, never below
     the commercial floor.
+11. No wallet that calls `buy` can buy, over all its purchases of an artwork on this sale
+    contract, more copies than the listing's `max_per_wallet` at the time of each purchase,
+    whoever receives them. A refused purchase counts nothing. What a wallet holds, sends or
+    receives changes no count, and changing a listing, or removing it and listing again, keeps
+    the counts. (A person with several wallets, or calling through contracts, is not stopped:
+    each address has its own count. That is accepted.)
 
 ## Checklist
 
@@ -79,7 +90,9 @@ docs.tezos.com/developing/security. Also look for:
 - timestamp edge cases (equal to start or end);
 - option handling;
 - the FA2 standard (TZIP-12) and how indexers read token metadata (the off-chain view precedence);
-- anything in SmartPy 0.25's compilation that differs from what the source suggests.
+- anything in SmartPy 0.25's compilation that differs from what the source suggests;
+- the `bought` big map: its key layout, who pays for its growth, and any path to a mint through
+  the sale contract that skips or undercounts it (the commercial path included).
 
 ## What to send back
 

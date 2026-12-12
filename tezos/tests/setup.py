@@ -105,14 +105,14 @@ def register(env, cap=None, mint_end=None, floor=1, now=T0 + DELAY, commercial_f
     return env.next_id - 1
 
 
-def list_for_sale(env, token_id, price=1_000_000, start=T0, end=None, max_per_buy=5,
+def list_for_sale(env, token_id, price=1_000_000, start=T0, end=None, max_per_wallet=5,
                   now=T0 + DELAY):
     env.sale.set_sale(
         token_id=token_id,
         price=sp.mutez(price),
         start=at(start),
         end=some(None if end is None else at(end)),
-        max_per_buy=max_per_buy,
+        max_per_wallet=max_per_wallet,
         _sender=env.acc.admin,
         _now=at(now),
     )
@@ -120,6 +120,12 @@ def list_for_sale(env, token_id, price=1_000_000, start=T0, end=None, max_per_bu
 
 def balance(c, owner, token_id):
     return c.data.ledger.get((owner.address, token_id), default_value=sp.nat(0))
+
+
+def bought(env, buyer, token_id):
+    """Copies of token_id that `buyer` has bought on the sale contract."""
+    key = sp.record(token_id=token_id, buyer=buyer.address)
+    return env.sale.data.bought.get(key, default_value=sp.nat(0))
 
 
 def payments(scenario):

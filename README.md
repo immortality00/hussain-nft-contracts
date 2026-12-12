@@ -74,8 +74,13 @@ it refuses a payment.
 
 **Sale** (`contracts/sale.py`) is a replaceable minter: an auction contract can be added beside
 it later without touching any token.
-- Each artwork has a price (never below its floor), a start, an optional end and a per-purchase
-  limit. Listing, repricing, pausing and removing a listing take effect at once.
+- Each artwork has a price (never below its floor), a start, an optional end and a **limit per
+  wallet**: the most copies one wallet may buy of it. The contract counts every copy each buyer
+  (the wallet that calls `buy` and pays) has bought of each artwork, over all its purchases,
+  whoever received them; what a wallet holds, sends or receives changes nothing. Changing the
+  limit, or removing the listing and listing it again, keeps the counts. The counts belong to
+  this sale contract: a replacement starts from zero. Listing, repricing, pausing and removing a
+  listing take effect at once.
 - `buy(token_id, quantity, recipient, commercial)` must pay exactly price × quantity. It mints to
   the recipient and passes the whole amount with the mint, so the contract never holds tez.
 - A 1/1 that offers commercial rights can also have a **commercial price**, never below their
@@ -123,6 +128,9 @@ tezos/.venv/bin/python tezos/deploy/check.py --network shadownet tezos/deploymen
 4. Run `verify.py` on the new address before using it.
 5. Add the sale contract as a minter: both wallets vote for it (`propose_minter`), and it is
    added on the second vote.
+6. **Replacing a sale contract: remove the old one as a minter** (`remove_minter`, either wallet,
+   at once), then check that the collection's minters are only the contracts meant to sell. An
+   old sale left as a minter still sells on its own rules, its limits per wallet included.
 
 ### Check a deployment
 
@@ -139,9 +147,11 @@ tezos/.venv/bin/python tezos/deploy/verify.py --network shadownet \
 |---|---|---|---|---|---|---|
 | Shadownet | `tezos-shadownet-v1` | 2026-11-06/07 | 0.25.1 | `KT1BQMafNM1H67Tf4m7EtrAjsr1d3PvH9v3F` | `KT1CuxLwWSWuHysExf2GYJ3272xg7VnhoZdY` | `KT1R5nwPWnZivkF9W1qE1eEhfN7tgWrGNsdm` |
 | Shadownet | `tezos-shadownet-v2` | 2026-11-15 | 0.25.2 | `KT1MMHoyb2hmQet7FcSJ9UvMqDtXf8PEuyPT` | `KT19Dsj3JFbFcAujxgmLSiTuT2TxH7WHqyJx` | `KT1FJAwejtFW4z8V81LBCkuMBDuBRdJU3b73` |
+| Shadownet | `tezos-shadownet-v3` | 2026-12-12 | 0.25.2 | v2's | v2's | `KT1BiUWBX5X6ZnhxMZeg5U21B5Z2ehb3Brgd` |
 
 v1 has no commercial rights and accepts copies sent to an address carrying an entrypoint; v2
-replaces it.
+replaces it. v3 is a new sale contract only, with the limit per wallet: the payout contract and
+the collection are v2's, and the v2 sale is no longer a minter.
 
 **Shadownet test, 2026-11-07.** `verify.py` matches all three contracts. A 1/1, an edition of 10
 and an open edition were registered. A listing below the floor and purchases at the wrong amount
@@ -165,15 +175,26 @@ rights bought by a wallet that doesn't hold the copy (`NOT_HOLDER`), wrong amoun
 collection, the payout contract or an address carrying an entrypoint (`BAD_RECIPIENT`), which the
 v1 collection accepts. No contract kept any tez.
 
-| On v2 | Fee (tez) | Storage (tez) |
+**Shadownet test of v3, 2026-12-12.** `verify.py` matches the new sale contract, with exactly its
+starting storage. Both wallets voted it in as a minter, then the v2 sale was removed, leaving it
+the collection's only minter. An edition of 10 was listed at 3 tez with a limit of 2 per wallet.
+One wallet bought one copy, then another, each paying exactly 3 tez through the collection and the
+payout contract to the payout wallet. Simulated against the deployed contract, these were refused
+with `WALLET_LIMIT`: a third copy for that wallet, and a third copy it would send to another
+wallet. A wallet that had bought none could buy 2 at once, and not 3.
+
+| On v2 (sale v3 where noted) | Fee (tez) | Storage (tez) |
 |---|---|---|
 | Register an artwork | 0.0006 | 0.084–0.095 |
 | List it, or set its commercial price | 0.005 | 0.018–0.022 |
 | Buy, with or without commercial rights | 0.002–0.003 | 0.017 the first time a wallet holds that artwork |
+| On sale v3, a wallet's first purchase of an artwork | 0.0013 | 0.017 more, for its count |
+| On sale v3, list it | 0.006 | 0.022 |
 | Buy the rights later | 0.0014 | none |
 | Send a copy to a new holder | 0.0006 | 0.017 |
 
-Deploying all three cost about 13.4 tez (the collection 7.97), paid once.
+Deploying all three cost about 13.4 tez (the collection 7.97), paid once. The v3 sale cost 3.36
+tez.
 
 ### Security
 

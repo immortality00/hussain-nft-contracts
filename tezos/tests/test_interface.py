@@ -1,7 +1,9 @@
 """The compiled contracts expose exactly the planned entry points and views.
 
 Nothing else: no way to change token or contract metadata, to pause or move
-anyone's tokens, or to withdraw tez.
+anyone's tokens, or to withdraw tez. And the sale's `bought` big map and the
+events hussain.art decodes keep the field names it reads off-chain (TzKT names
+fields from these annotations).
 """
 
 import json
@@ -14,6 +16,45 @@ from deploy.interface import (
     SALE_VIEWS, entrypoints, views,
 )
 from tests.setup import deploy
+
+
+def annotated(node, annot):
+    """The first node of a Micheline type carrying `annot`, or None."""
+    if not isinstance(node, dict):
+        return None
+    if annot in node.get("annots", []):
+        return node
+    for arg in node.get("args", []):
+        found = annotated(arg, annot)
+        if found:
+            return found
+    return None
+
+
+def fields(node):
+    """A record type's fields, in order, as (annotation, type): the pair comb flattened."""
+    if node.get("prim") == "pair" and not node.get("annots"):
+        return [field for arg in node["args"] for field in fields(arg)]
+    kind = " ".join([node["prim"]] + [arg["prim"] for arg in node.get("args", [])])
+    return [(node.get("annots", [None])[0], kind)]
+
+
+def events(code):
+    """Each EMIT in the compiled code: its tag and its payload's fields."""
+    found = {}
+
+    def walk(node):
+        if isinstance(node, list):
+            for item in node:
+                walk(item)
+        elif isinstance(node, dict):
+            if node.get("prim") == "EMIT":
+                found[node["annots"][0]] = fields(node["args"][0])
+            for arg in node.get("args", []) or []:
+                walk(arg)
+
+    walk(code)
+    return found
 
 
 def compiled(scenario_dir, contract_index):
@@ -39,6 +80,28 @@ def test_interface():
             problems.append("%s entry points: %s" % (label, sorted(entrypoints(code) ^ want_eps)))
         if views(code) != want_views:
             problems.append("%s views: %s" % (label, sorted(views(code) ^ want_views)))
+    storage = [part for part in compiled("interface", 2) if part["prim"] == "storage"][0]
+    bought = annotated(storage, "%bought")
+    want = {
+        "prim": "big_map",
+        "annots": ["%bought"],
+        "args": [
+            {"prim": "pair", "args": [{"prim": "nat", "annots": ["%token_id"]},
+                                      {"prim": "address", "annots": ["%buyer"]}]},
+            {"prim": "nat"},
+        ],
+    }
+    if bought != want:
+        problems.append("sale bought map: %s" % bought)
+    emitted = events(compiled("interface", 2))
+    for tag, want_fields in [
+        ("%sale_set", [("%end", "option timestamp"), ("%max_per_wallet", "nat"), ("%price", "mutez"),
+                       ("%start", "timestamp"), ("%token_id", "nat")]),
+        ("%sold", [("%buyer", "address"), ("%commercial", "bool"), ("%paid", "mutez"),
+                   ("%quantity", "nat"), ("%recipient", "address"), ("%token_id", "nat")]),
+    ]:
+        if emitted.get(tag) != want_fields:
+            problems.append("sale %s event: %s" % (tag, emitted.get(tag)))
     if problems:
         raise AssertionError("; ".join(problems))
     print("interface ok")

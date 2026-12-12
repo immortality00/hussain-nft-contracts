@@ -11,6 +11,12 @@ the collection), and listings, price changes and removals take effect at
 once. Either wallet can pause all sales; only the
 admin can resume them. No function can touch anyone's tokens.
 
+Each listing sets how many copies one wallet may buy. The contract counts
+every copy each buyer (the wallet that calls `buy` and pays) has bought of
+each artwork, over all its purchases, whoever received them; what a wallet
+holds, sends or receives changes nothing. The counts outlive a listing:
+changing the limit, or removing the listing and listing again, keeps them.
+
 A 1/1 that offers commercial rights can have a commercial price, never
 below their floor. They are bought with the copy in one purchase
 (buy with commercial=True), or later by whoever holds the copy
@@ -37,6 +43,7 @@ def sale():
             self.data.paused = False
             self.data.sales = sp.cast(sp.big_map(), sp.big_map[sp.nat, htypes.sale])
             self.data.commercial_prices = sp.cast(sp.big_map(), sp.big_map[sp.nat, sp.mutez])
+            self.data.bought = sp.cast(sp.big_map(), sp.big_map[htypes.bought_key, sp.nat])
             self.data.metadata = sp.cast(metadata, sp.big_map[sp.string, sp.bytes])
 
         @sp.private(with_storage="read-only")
@@ -59,14 +66,14 @@ def sale():
             sp.transfer(params.request, params.paid, add)
 
         @sp.entrypoint
-        def set_sale(self, token_id, price, start, end, max_per_buy):
+        def set_sale(self, token_id, price, start, end, max_per_wallet):
             sp.cast(token_id, sp.nat)
             sp.cast(price, sp.mutez)
             sp.cast(start, sp.timestamp)
             sp.cast(end, sp.option[sp.timestamp])
-            sp.cast(max_per_buy, sp.nat)
+            sp.cast(max_per_wallet, sp.nat)
             self.only_admin_()
-            assert max_per_buy > 0, "MAX_ZERO"
+            assert max_per_wallet > 0, "MAX_ZERO"
             match end:
                 case Some(e):
                     assert e > start, "END_BEFORE_START"
@@ -82,11 +89,11 @@ def sale():
                 case None:
                     pass
             self.data.sales[token_id] = sp.record(
-                price=price, start=start, end=end, max_per_buy=max_per_buy, paused=paused
+                price=price, start=start, end=end, max_per_wallet=max_per_wallet, paused=paused
             )
             sp.emit(
                 sp.record(token_id=token_id, price=price, start=start, end=end,
-                          max_per_buy=max_per_buy),
+                          max_per_wallet=max_per_wallet),
                 tag="sale_set",
             )
 
@@ -154,7 +161,14 @@ def sale():
                     assert sp.now < e, "SALE_ENDED"
                 case None:
                     pass
-            assert quantity > 0 and quantity <= listing.max_per_buy, "BAD_QUANTITY"
+            assert quantity > 0, "BAD_QUANTITY"
+            # Every copy this buyer has bought of the artwork here, this purchase
+            # included, whoever received them. A purchase that fails counts
+            # nothing: its storage change is undone with it.
+            key = sp.record(token_id=token_id, buyer=sp.sender)
+            bought = self.data.bought.get(key, default=0) + quantity
+            assert bought <= listing.max_per_wallet, "WALLET_LIMIT"
+            self.data.bought[key] = bought
             price = sp.mul(listing.price, quantity)
             rights = sp.mutez(0)
             if commercial:

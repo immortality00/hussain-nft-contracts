@@ -4,7 +4,7 @@ sales, stops both at once."""
 
 import smartpy as sp
 
-from tests.setup import DELAY, T0, WALLETS, at, balance, deploy, list_for_sale, payments, register
+from tests.setup import DELAY, T0, WALLETS, at, balance, bought, deploy, list_for_sale, payments, register
 
 NOW = T0 + DELAY
 PRICE = 2_000_000
@@ -31,7 +31,7 @@ def buy_rights(env, token_id, paid=RIGHTS, holder=None, **kwargs):
 
 def one_of_one(env):
     art = register(env, cap=1, floor=PRICE, commercial_floor=RIGHTS_FLOOR)
-    list_for_sale(env, art, price=PRICE, max_per_buy=2)
+    list_for_sale(env, art, price=PRICE, max_per_wallet=2)
     return art
 
 
@@ -90,6 +90,12 @@ def test_buy_with_rights():
         buy(env, art, paid, _valid=False, _exception="WRONG_AMOUNT")
     buy(env, art, 2 * PRICE + RIGHTS, quantity=2, _valid=False, _exception="BAD_QUANTITY")
 
+    sc.h2("A refused purchase with the rights counts no copy and keeps their price")
+    buy(env, art, PRICE + RIGHTS - 1, _valid=False, _exception="WRONG_AMOUNT")
+    buy(env, art, 2 * PRICE + RIGHTS, quantity=2, _valid=False, _exception="BAD_QUANTITY")
+    sc.verify(bought(env, env.acc.buyer, art) == 0)
+    sc.verify(s.data.commercial_prices[art] == sp.mutez(RIGHTS))
+
     sc.h2("Pausing the listing, or all sales, stops it")
     s.set_sale_paused(token_id=art, paused=True, _sender=env.acc.admin, _now=at(NOW))
     buy(env, art, PRICE + RIGHTS, _valid=False, _exception="SALE_PAUSED")
@@ -101,6 +107,8 @@ def test_buy_with_rights():
     sc.h2("One purchase: the copy and the mark, to the recipient")
     buy(env, art, PRICE + RIGHTS, recipient=alice)
     sc.verify(balance(c, alice, art) == 1)
+    sc.verify(bought(env, env.acc.buyer, art) == 1)
+    sc.verify(bought(env, alice, art) == 0)
     sc.verify(c.data.editions[art].commercial)
     sc.verify(~s.data.commercial_prices.contains(art))
     no_tez_held(sc, env)
@@ -140,9 +148,24 @@ def test_buy_rights_later():
     buy_rights(env, art, holder=bob, _valid=False, _exception="WRONG_AMOUNT")
     buy_rights(env, art, paid=2 * RIGHTS, holder=bob)
     sc.verify(c.data.editions[art].commercial)
+    # Buying the rights is not buying a copy: no count changes.
+    sc.verify(bought(env, buyer, art) == 1)
+    sc.verify(bought(env, bob, art) == 0)
     sc.verify(~s.data.commercial_prices.contains(art))
     buy_rights(env, art, paid=2 * RIGHTS, holder=bob, _valid=False,
                _exception="NO_COMMERCIAL_PRICE")
+
+    sc.h2("A wallet at its limit can't buy with the rights either; their price stays")
+    limited = one_of_one(env)
+    list_for_sale(env, limited, price=PRICE, max_per_wallet=1)
+    set_price(env, limited)
+    env.sale.buy(token_id=limited, quantity=1, recipient=bob.address, commercial=False,
+                 _sender=bob, _amount=sp.mutez(PRICE), _now=at(NOW))
+    env.sale.buy(token_id=limited, quantity=1, recipient=bob.address, commercial=True,
+                 _sender=bob, _amount=sp.mutez(PRICE + RIGHTS), _now=at(NOW), _valid=False,
+                 _exception="WALLET_LIMIT")
+    sc.verify(bought(env, bob, limited) == 1)
+    sc.verify(s.data.commercial_prices[limited] == sp.mutez(RIGHTS))
 
     sc.h2("Removing the price stops it at once (an artwork reported stolen)")
     other = one_of_one(env)
@@ -156,7 +179,7 @@ def test_buy_rights_later():
 # Every successful purchase reached the payout wallet in full: the copy and
 # its rights as two payments, in that order.
 for scenario, amounts in [("commercial_buy", [PRICE, RIGHTS, PRICE]),
-                          ("commercial_later", [PRICE, 2 * RIGHTS, PRICE])]:
+                          ("commercial_later", [PRICE, 2 * RIGHTS, PRICE, PRICE])]:
     expected = [(amount, WALLETS["payout"]) for amount in amounts]
     assert payments(scenario) == expected, (scenario, payments(scenario))
 print("payments ok")

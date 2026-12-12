@@ -67,10 +67,19 @@ def htypes():
     approval: type = sp.record(candidate=sp.address, until=sp.timestamp, epoch=sp.nat)
 
     # One artwork's listing on the sale contract.
+    # max_per_wallet: the most copies of the artwork one wallet may buy, over
+    # all its purchases (see `bought` below).
     sale: type = sp.record(
         price=sp.mutez,
         start=sp.timestamp,
         end=sp.option[sp.timestamp],
-        max_per_buy=sp.nat,
+        max_per_wallet=sp.nat,
         paused=sp.bool,
     )
+
+    # The sale contract counts the copies each buyer (the wallet that calls
+    # `buy` and pays) has bought of each artwork.
+    bought_key: type = sp.record(
+        token_id=sp.nat,
+        buyer=sp.address,
+    ).layout(("token_id", "buyer"))

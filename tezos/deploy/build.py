@@ -95,7 +95,10 @@ def originate(args):
     else:
         sc += sale.Sale(
             admin, guardian, sp.address(args.collection),
-            on_chain(plain_metadata(name + " sale", "Fixed-price sales of the collection.")),
+            on_chain(plain_metadata(
+                name + " sale",
+                "Fixed-price sales of the collection, with a limit per wallet on each artwork.",
+            )),
         )
     return scenario
 

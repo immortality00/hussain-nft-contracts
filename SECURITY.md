@@ -85,7 +85,19 @@ wallet with both, then accept with the new one.
 - **The admin of each contract is separate.** Changing wallets means changing all three
   contracts; hussain.art will do it in one signature per wallet.
 - **Fixed-price sales are first come, first served.** A bot can buy as fast as anyone, up to the
-  per-purchase limit each time (OpenTezos flaw 6). This is accepted for fixed-price editions.
+  listing's limit per wallet (OpenTezos flaw 6). This is accepted for fixed-price editions.
+- **The limit per wallet counts addresses, not people.** One person with several wallets buys up
+  to the limit with each. The count follows the direct caller (`sender`, never `source`), so a
+  purchase made through a contract counts against that contract, and everyone using a shared one
+  shares its count (`test_flaws`). No contract can tell people apart.
+- **The counts belong to the sale contract.** A replacement sale starts every count at zero, and
+  an old sale left as a minter still sells on its own rules: removing it as a minter is part of
+  every replacement (README, step 6). A minter voted in by a stolen wallet could sell without any
+  limit, at no less than the floors, to the payout wallet; the other wallet has 48 hours to object.
+- **The admin can change a listing's limit at once**, like its price. A stolen admin key could
+  raise it; every copy still pays at least its floor to the payout wallet.
+- **Each wallet's first purchase of an artwork stores its count**, paid by the buyer with the
+  purchase (about 0.017 tez, like a new holder's ledger entry). The counts are never removed.
 - **Copies can be burned by their owners only.** Burning lowers the supply but never the count of
   copies minted, so it never reopens an edition.
 - **Operators can be approved for a token id before it is registered**, as FA2 allows. An operator
@@ -190,3 +202,22 @@ list. After it, Opus checked its own fixes in the final code.
 | `balance_of` answering a wallet instead of a contract fails | Note | Haiku | Kept: FA2 sends the answer to a contract |
 
 Gemini found nothing at any severity.
+
+### Round 5: Claude Opus, Sonnet and Haiku, on the limit per wallet
+
+The sale contract's new limit per wallet (`max_per_wallet`, the `bought` big map), with the rest
+of the code re-read. The collection and payout contracts compile byte-for-byte to the deployed
+v2. Before it: each part of the new rule broken on purpose (no check, the count not stored,
+counting the recipient, `<` for `<=`, one per purchase, per purchase only, a zero limit), every
+one caught by a test. Opus traced the compiled `buy` against the source and broke the rule nine
+more ways; each was caught.
+
+| Finding | Severity | Found by | What was done |
+|---|---|---|---|
+| The v2 sale, still a minter, would go on selling with no limit per wallet | High (deployment) / note | Haiku, Opus | README step 6: replacing a sale removes the old one as a minter, then the minter list is checked. Known limits: "The counts belong to the sale contract" |
+| A replacement sale contract starts every count at zero | Low / note | Haiku, Sonnet | Kept: the limit belongs to the replaceable sale, so the permanent collection is unchanged (Known limits) |
+| A buyer pays the storage of its count, which is never freed | Low / note | Sonnet, Haiku, Opus | Kept: about 0.017 tez on a wallet's first purchase of an artwork, paid by that buyer only (Known limits). hussain.art's cart estimate counts it |
+| The limit is checked before other refusals, so a wallet at its limit sees `WALLET_LIMIT` for a sold-out or wrongly paid purchase | Low / note | Sonnet, Opus | Kept: nothing is accepted or counted. hussain.art's words for it don't say the artwork is still for sale |
+| Everyone buying through one shared contract shares its count | Note | Sonnet | Kept: the count follows `sender` (Known limits, `test_flaws`) |
+| SECURITY.md still described a per-purchase limit | Low | Haiku | Rewritten |
+| Untested: a refusal from the collection after the count is written, refusals before it, the rights path at the limit, a huge quantity, the `bought` key layout and the `sale_set` and `sold` event types hussain.art reads by name | Low / note | Haiku, Sonnet, Opus | Tests: `test_wallet_limit_refusals`, the commercial case at the limit, and `test_interface` pinning the map's key and both events |

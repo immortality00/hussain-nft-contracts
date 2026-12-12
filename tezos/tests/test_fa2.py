@@ -129,7 +129,7 @@ def test_tez_refused_everywhere():
     c.cancel_minter(alice.address, _sender=admin, **no)
     c.confirm_minter(alice.address, _sender=admin, **no)
     c.remove_minter(s.address, _sender=admin, **no)
-    s.set_sale(token_id=art, price=sp.mutez(1), start=at(NOW), end=None, max_per_buy=1,
+    s.set_sale(token_id=art, price=sp.mutez(1), start=at(NOW), end=None, max_per_wallet=1,
                _sender=admin, **no)
     s.remove_sale(art, _sender=admin, **no)
     s.set_paused(True, _sender=admin, **no)

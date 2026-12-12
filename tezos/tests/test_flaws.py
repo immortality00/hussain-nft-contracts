@@ -3,12 +3,15 @@
 If the admin is tricked into calling a malicious contract, that contract
 must not be able to act as the admin (or the guardian) on any contract. If
 a copy's holder is tricked into it, the contract can't buy the commercial
-rights in the holder's place.
+rights in the holder's place. And the limit per wallet counts the direct
+caller: a purchase made through a contract counts against that contract,
+never the wallet that signed (a known limit: a buyer can't be told apart
+from the contracts it calls through).
 """
 
 import smartpy as sp
 
-from tests.setup import DELAY, T0, at, deploy, list_for_sale, register
+from tests.setup import DELAY, T0, at, balance, bought, deploy, list_for_sale, register
 
 
 @sp.module
@@ -34,6 +37,19 @@ def attacker():
         def pause_sales(self):
             target = sp.contract(sp.bool, self.data.sale, entrypoint="set_paused")
             sp.transfer(True, sp.mutez(0), target.unwrap_some())
+
+        @sp.entrypoint
+        def buy_for(self, token_id):
+            """Buys one copy, as itself, for whoever calls it."""
+            sp.cast(token_id, sp.nat)
+            target = sp.contract(
+                sp.record(token_id=sp.nat, quantity=sp.nat, recipient=sp.address, commercial=sp.bool),
+                self.data.sale, entrypoint="buy",
+            )
+            sp.transfer(
+                sp.record(token_id=token_id, quantity=1, recipient=sp.sender, commercial=False),
+                sp.amount, target.unwrap_some(),
+            )
 
         @sp.entrypoint
         def buy_rights_for(self, token_id):
@@ -66,3 +82,18 @@ def test_sender_not_source():
     proxy.buy_rights_for(art, _sender=buyer, _amount=sp.mutez(2), _now=now,
                          _valid=False, _exception="NOT_HOLDER")
     sc.verify(~env.collection.data.editions[art].commercial)
+
+    sc.h2("A purchase through a contract counts the contract, not the wallet that signed")
+    edition = register(env, cap=10)
+    list_for_sale(env, edition, price=1, max_per_wallet=1)
+    env.sale.buy(token_id=edition, quantity=1, recipient=buyer.address, commercial=False,
+                 _sender=buyer, _amount=sp.mutez(1), _now=now)
+    env.sale.buy(token_id=edition, quantity=1, recipient=buyer.address, commercial=False,
+                 _sender=buyer, _amount=sp.mutez(1), _now=now, _valid=False,
+                 _exception="WALLET_LIMIT")
+    proxy.buy_for(edition, _sender=buyer, _amount=sp.mutez(1), _now=now)
+    sc.verify(bought(env, buyer, edition) == 1)
+    sc.verify(env.sale.data.bought[sp.record(token_id=edition, buyer=proxy.address)] == 1)
+    sc.verify(balance(env.collection, buyer, edition) == 2)
+    proxy.buy_for(edition, _sender=env.acc.alice, _amount=sp.mutez(1), _now=now,
+                  _valid=False, _exception="WALLET_LIMIT")
