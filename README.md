@@ -37,28 +37,41 @@ Every vote emits an event, so a watcher can alert on it.
 and N copies of it make an edition.
 - The admin registers an artwork with its IPFS metadata link, an edition cap (or none, for an
   open edition), an optional end time (required for an open edition) and a **floor price**.
-- **The contract itself refuses any mint past the cap or after the end time, whoever the minter
-  is.** The cap counts copies ever minted, so burning a copy never reopens an edition.
-- **No copy is ever minted for less than its floor, whoever the minter is.** The floor is fixed
-  at registration, like the cap. The minter passes the payment with the mint; the collection
-  refuses anything under the floors of the copies and sends the whole payment on to the payout
-  contract in the same operation.
+- **Registering creates the copies, held by the collection itself**: a 1/1's copy, every copy of
+  a limited edition, one copy of an open edition. So the artwork exists, in wallets, explorers and
+  marketplaces, from the moment it is registered, before anyone buys it. **No wallet, the admin's
+  included, can move a held copy**: held copies leave only through `buy`.
+- **A collector buys from the collection**: `buy(seller, token_id, quantity, recipient,
+  commercial)` names one of the sale contracts the collection accepts (its minters), hands over
+  held copies, and for an open edition creates more once its held copy is gone, until its end.
+  A limited edition never has more copies than its cap, and burning a copy never reopens it.
+- **No copy is ever sold for less than its floor, whichever sale contract is named.** The floor is
+  fixed at registration, like the cap. The collection refuses a payment under the floors of the
+  copies (and of the commercial rights, when they come with the copy), sends the whole payment on
+  to the payout contract, and tells the sale contract what was bought (`record`); the sale contract
+  checks its own listing, price and limit per wallet, and any refusal undoes the whole purchase.
+  The collection announces every purchase itself (event `bought`), whichever sale contract was
+  named.
 - **A 1/1 can offer commercial rights**, with their own floor fixed at registration. An edition
-  never can, and a 1/1 registered without that floor never will. A minter adds the artwork's
-  **commercial rights mark** only for the wallet holding the copy, and only when paid at least
-  that floor, which goes on to the payout contract like a sale. The mark is set once and never
-  cleared. It belongs to the token, so whoever holds the copy has the rights;
-  `has_commercial_rights(token_id)` reads it.
+  never can, and a 1/1 registered without that floor never will. They come with the copy (`buy`
+  with `commercial`), or later a sale contract adds the artwork's **commercial rights mark** only
+  for the wallet holding the copy, and only when paid at least that floor, which goes on to the
+  payout contract like a sale. The mark is set once and never cleared. It belongs to the token, so
+  whoever holds the copy has the rights; `has_commercial_rights(token_id)` reads it.
 - **An artwork's metadata is final at registration.** Its link must be exactly `ipfs://` and the
   file's raw CIDv1 (`bafkrei…`, 59 characters of a–z and 2–7, nothing after it), which depends on
   the file's bytes alone, so each file has one link; no entry point can change it, and the same
   link can't be registered twice, ever.
-  An artwork registered by mistake can be retired while no copy exists. Its link stays used, so
-  a corrected registration needs new metadata (hussain.art's carries its build time, so a rebuild
-  always has a new link).
+- An artwork registered by mistake can be **retired** while nothing has sold: its held copies are
+  destroyed, so no copy is left anywhere. Its link stays used, so a corrected registration needs
+  new metadata (hussain.art's carries its build time, so a rebuild always has a new link).
+- An edition can be **closed** by the admin: it ends at what has sold, its held copies are
+  destroyed and no copy can be bought any more. The collectors' copies are untouched, and a sold
+  1/1's holder can still buy its commercial rights while they have a price.
 - Later exhibitions and publications go in an append-only history log: up to 500 bytes of
   UTF-8 text and an optional `ipfs://` or `https://` link per record.
-- Only listed minters can mint. Adding one is voted on like any change; removing one is immediate.
+- Only listed minters (the sale contracts) can be named in a purchase or add the mark. Adding one
+  is voted on like any change; removing one is immediate.
 - The contract's own metadata (TZIP-16) is stored on-chain and fixed at deployment.
 - Transfers, operators and balances come from SmartPy's FA2 library, unchanged except that they
   refuse tez and no copy can be sent where it could never be moved again: the collection, the
@@ -72,32 +85,35 @@ straight on to the payout wallet in the same operation and never holds tez, so c
 payout wallet here moves sales and the royalties of every artwork ever registered. Nothing in
 it refuses a payment.
 
-**Sale** (`contracts/sale.py`) is a replaceable minter: an auction contract can be added beside
-it later without touching any token.
+**Sale** (`contracts/sale.py`) is a replaceable set of fixed-price listings: an auction contract
+can be added beside it later without touching any token.
 - Each artwork has a price (never below its floor), a start, an optional end and a **limit per
   wallet**: the most copies one wallet may buy of it. The contract counts every copy each buyer
-  (the wallet that calls `buy` and pays) has bought of each artwork, over all its purchases,
-  whoever received them; what a wallet holds, sends or receives changes nothing. Changing the
-  limit, or removing the listing and listing it again, keeps the counts. The counts belong to
-  this sale contract: a replacement starts from zero. Listing, repricing, pausing and removing a
-  listing take effect at once.
-- `buy(token_id, quantity, recipient, commercial)` must pay exactly price × quantity. It mints to
-  the recipient and passes the whole amount with the mint, so the contract never holds tez.
+  (the wallet that calls the collection's `buy` and pays) has bought of each artwork, over all its
+  purchases, whoever received them; what a wallet holds, sends or receives changes nothing.
+  Changing the limit, or removing the listing and listing it again, keeps the counts. The counts
+  belong to this sale contract: a replacement starts from zero. Listing, repricing, pausing and
+  removing a listing take effect at once.
+- `record`, which only the collection can call, accepts a purchase only when the listing is open,
+  the buyer is within its limit, and the payment is exactly price × quantity (plus the commercial
+  price when the rights come with the copy). The contract never holds tez.
 - A 1/1 that offers commercial rights can also have a **commercial price**, never below their
-  floor, set and removed at once like a listing. `buy` with `commercial` true sells the copy and
-  the rights in one purchase, at exactly the two prices together, the rights going to the
-  recipient. `buy_commercial_rights(token_id)` sells them later to whoever holds the copy, at the
-  price set then. Removing the commercial price, or pausing all sales, stops both at once.
+  floor, set and removed at once like a listing. A purchase with `commercial` true buys the copy
+  and the rights together, at exactly the two prices, the rights going to the recipient.
+  `buy_commercial_rights(token_id)` sells them later to whoever holds the copy, at the price set
+  then. Removing the commercial price, or pausing all sales, stops both at once; pausing or
+  removing the copy's own listing, or closing its edition, doesn't stop the rights.
 - Either wallet can pause all sales; only the admin can resume them.
 
 **What no entry point can do:** change or remove an artwork's metadata or the contract
-metadata, lower a floor, mint a copy for less than its floor, raise an edition cap or extend an
-end time, add the commercial rights mark for a wallet that doesn't hold the copy, for less than
-its floor or to an edition, clear the mark, move, freeze or burn anyone else's tokens, redirect
-a payment, or withdraw tez. Only `buy`, `buy_commercial_rights`, `mint` and
-`add_commercial_rights` (each passes the payment straight on) and the payout contract's `default`
-take tez; every other entry point refuses it. `tests/test_interface.py` pins each contract's
-exact list of entry points and views.
+metadata, lower a floor, sell a copy for less than its floor, raise an edition cap or extend an
+end time, move a copy the collection holds except to a buyer through `buy`, add the commercial
+rights mark for a wallet that doesn't hold the copy, for less than its floor or to an edition,
+clear the mark, move, freeze or burn anyone else's tokens, redirect a payment, or withdraw tez.
+Only the collection's `buy` and `add_commercial_rights` and the sale's `buy_commercial_rights`
+(each passes the payment straight on) and the payout contract's `default` take tez; every other
+entry point refuses it. `tests/test_interface.py` pins each contract's exact list of entry points
+and views.
 
 ### Run
 
@@ -127,7 +143,9 @@ tezos/.venv/bin/python tezos/deploy/check.py --network shadownet tezos/deploymen
    for a few minutes while it is sent to the wallet.
 4. Run `verify.py` on the new address before using it.
 5. Add the sale contract as a minter: both wallets vote for it (`propose_minter`), and it is
-   added on the second vote.
+   added on the second vote. Collectors can't buy until it is. Anyone can name any minter in a
+   purchase, so a new minter that makes purchases itself (an auction settling, a claim) must check
+   in its `record` that the purchase is its own.
 6. **Replacing a sale contract: remove the old one as a minter** (`remove_minter`, either wallet,
    at once), then check that the collection's minters are only the contracts meant to sell. An
    old sale left as a minter still sells on its own rules, its limits per wallet included.
@@ -148,10 +166,15 @@ tezos/.venv/bin/python tezos/deploy/verify.py --network shadownet \
 | Shadownet | `tezos-shadownet-v1` | 2026-11-06/07 | 0.25.1 | `KT1BQMafNM1H67Tf4m7EtrAjsr1d3PvH9v3F` | `KT1CuxLwWSWuHysExf2GYJ3272xg7VnhoZdY` | `KT1R5nwPWnZivkF9W1qE1eEhfN7tgWrGNsdm` |
 | Shadownet | `tezos-shadownet-v2` | 2026-11-15 | 0.25.2 | `KT1MMHoyb2hmQet7FcSJ9UvMqDtXf8PEuyPT` | `KT19Dsj3JFbFcAujxgmLSiTuT2TxH7WHqyJx` | `KT1FJAwejtFW4z8V81LBCkuMBDuBRdJU3b73` |
 | Shadownet | `tezos-shadownet-v3` | 2026-12-12 | 0.25.2 | v2's | v2's | `KT1BiUWBX5X6ZnhxMZeg5U21B5Z2ehb3Brgd` |
+| Shadownet | `tezos-shadownet-v4` | 2026-12-15 | 0.25.2 | v2's | `KT1G7ND8UzBnK1Wiz19p2EJjnxQZEWQaUTbq` | `KT1EKqvJjAznCVBwkpbFKuTHxqCKeWQb5vwU` |
 
 v1 has no commercial rights and accepts copies sent to an address carrying an entrypoint; v2
 replaces it. v3 is a new sale contract only, with the limit per wallet: the payout contract and
 the collection are v2's, and the v2 sale is no longer a minter.
+v4 is a new collection and its sale contract: registering an artwork creates its copies, held by
+the collection (the edition's cap, or one copy of an open edition), so it shows on marketplaces and
+in wallets at once, and collectors buy from the collection itself, which hands the copies over.
+The payout contract is v2's.
 
 **Shadownet test, 2026-11-07.** `verify.py` matches all three contracts. A 1/1, an edition of 10
 and an open edition were registered. A listing below the floor and purchases at the wrong amount
@@ -183,6 +206,34 @@ payout contract to the payout wallet. Simulated against the deployed contract, t
 with `WALLET_LIMIT`: a third copy for that wallet, and a third copy it would send to another
 wallet. A wallet that had bought none could buy 2 at once, and not 3.
 
+**Shadownet test of v4, 2026-12-16 and 17.** `verify.py` matches the new collection and sale, each
+with exactly its starting storage, and building this repository's v4 commit writes files identical
+to the deployed ones. Both wallets voted the sale in as the collection's minter. Four artworks were
+registered, and objkt showed each one before anyone bought, with its copies held by the collection:
+an edition of 5 (5 copies), two open editions (one copy each) and a 1/1 offering its commercial
+rights. A collector bought a copy of the edition, then a copy of it and of an open edition in one
+operation group, then the 1/1 with its rights for exactly its price and commercial price (3 + 5
+tez). Each purchase handed over a held copy through the collection's own transfer, paid the payout
+contract, which passed it on to the payout wallet, and was counted on the sale contract. The admin
+wallet bought two copies of the other open edition at once: the held copy was handed over and a
+second created. objkt recorded every registration, purchase, burn and close in its activity. Three
+collectors' listings on objkt's marketplace were bought through hussain.art, and objkt paid the
+royalty and its referral bonus, 15% together, to the payout contract (6 of 40 tez, 0.3 of 2, 1.5
+of 10). A holder burned a copy. Closing the edition of 5 after 2 sales destroyed its 3 held copies
+(`closed`, burned 3); closing the open edition whose held copy had sold destroyed none. No contract
+kept any tez.
+
+| On v4 | Fee (tez) | Storage (tez) |
+|---|---|---|
+| Register an artwork (its copies held by the collection) | 0.0006 | 0.096–0.113 |
+| List it | 0.005–0.006 | 0.022 |
+| List a 1/1 with its commercial price, in one group | 0.0099 | 0.039 |
+| Buy | 0.0014–0.0015 | 0.033 the first time a wallet buys that artwork (its copy and its count) |
+| Two purchases in one group | 0.0026 | as above, for each |
+| Close it, with its listing removed in the same group | 0.0007 | none |
+| Burn a copy | 0.0005 | none |
+| Buy a collector's listing on objkt's marketplace | 0.002 | 0.017 when the buyer holds no copy yet |
+
 | On v2 (sale v3 where noted) | Fee (tez) | Storage (tez) |
 |---|---|---|
 | Register an artwork | 0.0006 | 0.084–0.095 |
@@ -194,7 +245,7 @@ wallet. A wallet that had bought none could buy 2 at once, and not 3.
 | Send a copy to a new holder | 0.0006 | 0.017 |
 
 Deploying all three cost about 13.4 tez (the collection 7.97), paid once. The v3 sale cost 3.36
-tez.
+tez. The v4 collection cost 7.66 tez and its sale 3.16 tez.
 
 ### Security
 

@@ -42,7 +42,8 @@ def ipfs(n=0):
 
 
 def accounts():
-    # "minter" is a wallet added as a second minter, so tests can mint directly.
+    # "minter" is a wallet added as a second minter, so tests can add the
+    # commercial rights mark directly.
     names = ["admin", "guardian", "payout", "buyer", "alice", "bob", "stranger",
              "new_admin", "new_guardian", "minter"]
     return SimpleNamespace(**{n: sp.test_account(n) for n in names})
@@ -74,16 +75,34 @@ def deploy(sc, confirm_minter=True):
     return SimpleNamespace(acc=acc, collection=c, payout=p, sale=s, next_id=0)
 
 
-def mint(env, token_id, amount, to, paid=None, now=T0 + DELAY, sender=None, **kwargs):
-    """Mint directly as the test minter wallet, paying `paid` mutez (default: one
-    mutez a copy, the default floor)."""
-    env.collection.mint(
-        [sp.record(to_=to.address, token_id=token_id, amount=amount)],
-        _sender=sender or env.acc.minter,
-        _amount=sp.mutez(amount if paid is None else paid),
+def buy(env, token_id, quantity, paid, buyer=None, recipient=None, commercial=False,
+        seller=None, now=T0 + DELAY, **kwargs):
+    """A collector's purchase from the collection, naming a sale contract
+    (default: the test sale), paying `paid` mutez."""
+    buyer = buyer or env.acc.buyer
+    env.collection.buy(
+        seller=(seller or env.sale).address,
+        token_id=token_id,
+        quantity=quantity,
+        recipient=(recipient or buyer).address,
+        commercial=commercial,
+        _sender=buyer,
+        _amount=sp.mutez(paid),
         _now=at(now),
         **kwargs,
     )
+
+
+def give(env, token_id, quantity, to, price=1, now=T0 + DELAY):
+    """Puts `quantity` copies in `to`'s wallet the way a collector gets them:
+    listed at `price` mutez a copy (no limit to speak of), then bought."""
+    list_for_sale(env, token_id, price=price, max_per_wallet=10**9, now=now)
+    buy(env, token_id, quantity, price * quantity, buyer=to, now=now)
+
+
+def held(c, token_id):
+    """Copies of token_id the collection holds itself: unsold."""
+    return c.data.ledger.get((c.address, token_id), default_value=sp.nat(0))
 
 
 def some(value):

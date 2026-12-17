@@ -1,9 +1,12 @@
-"""Registering artworks (floor, unique metadata), retiring a mistaken one, and the history log."""
+"""Registering artworks (their copies, floor, unique metadata), retiring a mistaken
+one, closing an edition, and the history log."""
 
 import smartpy as sp
 
 from deploy.metadata import utf8
-from tests.setup import CID, DELAY, T0, at, deploy, ipfs, mint, register, some
+from tests.setup import (
+    CID, DAY, DELAY, T0, at, balance, buy, deploy, give, held, ipfs, list_for_sale, register, some,
+)
 
 NOW = T0 + DELAY
 
@@ -35,8 +38,16 @@ def test_register():
     sc.verify(c.data.editions[a].floor == sp.mutez(5_000_000))
     sc.verify(c.data.editions[b].cap == None)
     sc.verify(c.data.editions[b].mint_end == sp.Some(at(NOW + 10)))
-    sc.verify(c.data.supply[a] == 0)
     sc.verify(c.data.uris[ipfs(a)] == a)
+
+    sc.h2("Its copies exist from registration, held by the collection")
+    limited = register(env, cap=40)
+    for token_id, copies in ((a, 1), (b, 1), (limited, 40)):
+        sc.verify(c.data.supply[token_id] == copies)
+        sc.verify(held(c, token_id) == copies)
+        sc.verify(c.data.editions[token_id].minted == copies)
+        sc.verify(c.data.editions[token_id].sold == 0)
+        sc.verify(~c.data.editions[token_id].closed)
 
     sc.h2("Refused registrations")
     try_register(env, sender=env.acc.stranger, cap=1, _valid=False, _exception="NOT_ADMIN")
@@ -65,7 +76,7 @@ def test_register():
     try_register(env, uri=utf8("ipfs://bafybei" + CID[7:]), cap=1, _valid=False,
                  _exception="NOT_IPFS")
     try_register(env, uri=utf8("ipfs://" + CID), cap=1)
-    sc.verify(c.data.next_token_id == 3)
+    sc.verify(c.data.next_token_id == 4)
 
 
 @sp.add_test()
@@ -75,15 +86,22 @@ def test_retire():
     c = env.collection
     mistake = register(env, cap=10)
     sold = register(env, cap=10)
-    mint(env, sold, 1, env.acc.buyer)
+    give(env, sold, 1, env.acc.buyer)
 
-    c.retire(sold, _sender=env.acc.admin, _now=at(NOW), _valid=False, _exception="ALREADY_MINTED")
+    c.retire(sold, _sender=env.acc.admin, _now=at(NOW), _valid=False, _exception="ALREADY_SOLD")
     c.retire(mistake, _sender=env.acc.stranger, _now=at(NOW), _valid=False, _exception="NOT_ADMIN")
     c.retire(mistake, _sender=env.acc.guardian, _now=at(NOW), _valid=False, _exception="NOT_ADMIN")
     c.retire(mistake, _sender=env.acc.admin, _now=at(NOW))
     c.retire(mistake, _sender=env.acc.admin, _now=at(NOW), _valid=False, _exception="RETIRED")
     c.retire(42, _sender=env.acc.admin, _now=at(NOW), _valid=False, _exception="UNKNOWN_TOKEN")
-    mint(env, mistake, 1, env.acc.buyer, _valid=False, _exception="RETIRED")
+    list_for_sale(env, sold, price=1)
+    buy(env, mistake, 1, 1, _valid=False, _exception="RETIRED")
+
+    sc.h2("Retiring destroys its held copies: none is left anywhere")
+    sc.verify(held(c, mistake) == 0)
+    sc.verify(c.data.supply[mistake] == 0)
+    sc.verify(c.data.editions[mistake].minted == 10)
+    c.close(mistake, _sender=env.acc.admin, _now=at(NOW), _valid=False, _exception="RETIRED")
 
     sc.h2("A retired artwork's link stays used: its metadata never comes back as a new token")
     sc.verify(c.data.uris[ipfs(mistake)] == mistake)
@@ -93,6 +111,66 @@ def test_retire():
     try_register(env, uri=ipfs(98), cap=3)
     sc.verify(c.data.uris[ipfs(98)] == 2)
     sc.verify(c.data.editions[mistake].retired)
+
+
+@sp.add_test()
+def test_close():
+    sc = sp.test_scenario("close")
+    env = deploy(sc)
+    c, admin, buyer = env.collection, env.acc.admin, env.acc.buyer
+    limited = register(env, cap=10)
+    end = NOW + 3 * DAY
+    open_ed = register(env, cap=None, mint_end=end)
+    sold_out = register(env, cap=2)
+    give(env, limited, 4, buyer)
+    give(env, sold_out, 2, buyer)
+
+    sc.h2("Admin only, once")
+    for wallet in (env.acc.guardian, env.acc.stranger, env.acc.minter):
+        c.close(limited, _sender=wallet, _now=at(NOW), _valid=False, _exception="NOT_ADMIN")
+    c.close(limited, _sender=admin, _now=at(NOW), _amount=sp.mutez(1), _valid=False,
+            _exception="NO_TEZ")
+    c.close(99, _sender=admin, _now=at(NOW), _valid=False, _exception="UNKNOWN_TOKEN")
+
+    sc.h2("A limited edition ends at what has sold: the held copies are destroyed")
+    c.close(limited, _sender=admin, _now=at(NOW))
+    sc.verify(c.data.editions[limited].closed)
+    sc.verify(held(c, limited) == 0)
+    sc.verify(c.data.supply[limited] == 4)
+    sc.verify(c.data.editions[limited].sold == 4)
+    sc.verify(c.data.editions[limited].minted == 10)
+    sc.verify(balance(c, buyer, limited) == 4)
+    c.close(limited, _sender=admin, _now=at(NOW), _valid=False, _exception="CLOSED")
+    buy(env, limited, 1, 1, _valid=False, _exception="CLOSED")
+    env.sale.set_sale(token_id=limited, price=sp.mutez(1), start=at(T0), end=None,
+                      max_per_wallet=1, _sender=admin, _now=at(NOW), _valid=False,
+                      _exception="CLOSED")
+    c.retire(limited, _sender=admin, _now=at(NOW), _valid=False, _exception="ALREADY_SOLD")
+
+    sc.h2("An open edition closed after its end: its unsold held copy goes")
+    c.close(open_ed, _sender=admin, _now=at(end + 1))
+    sc.verify(c.data.supply[open_ed] == 0)
+    sc.verify(c.data.editions[open_ed].closed)
+
+    sc.h2("A sold-out edition has nothing held; closing it only marks it")
+    c.close(sold_out, _sender=admin, _now=at(NOW))
+    sc.verify(c.data.supply[sold_out] == 2)
+    sc.verify(balance(c, buyer, sold_out) == 2)
+
+    sc.h2("Closed before anything sold, it can still be retired (nothing is left to destroy)")
+    unsold = register(env, cap=3)
+    c.close(unsold, _sender=admin, _now=at(NOW))
+    sc.verify(c.data.supply[unsold] == 0)
+    c.retire(unsold, _sender=admin, _now=at(NOW))
+    sc.verify(c.data.editions[unsold].retired)
+
+    sc.h2("The collectors' copies are theirs: they still move and burn")
+    c.transfer([sp.record(from_=buyer.address, txs=[
+        sp.record(to_=env.acc.alice.address, token_id=limited, amount=1)])],
+        _sender=buyer, _now=at(NOW))
+    c.burn([sp.record(from_=buyer.address, token_id=limited, amount=1)], _sender=buyer,
+           _now=at(NOW))
+    sc.verify(c.data.supply[limited] == 3)
 
 
 @sp.add_test()

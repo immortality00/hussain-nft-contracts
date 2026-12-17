@@ -1,46 +1,18 @@
 """Commercial rights on the collection: offered only by a 1/1 registered with a
-commercial floor, added by a minter only for the copy's holder and for at
-least that floor (sent on to the payout wallet), set once, never cleared,
-and following the token to every new owner."""
+commercial floor, set with the copy in one purchase or later by a minter only
+for the copy's holder, for at least that floor (sent on to the payout wallet),
+set once, never cleared, and following the token to every new owner."""
 
 import smartpy as sp
 
 from tests.setup import (
-    DELAY, T0, WALLETS, at, balance, deploy, ipfs, mint, payments, register, some,
+    DELAY, T0, WALLETS, at, balance, buy, deploy, give, held, ipfs, list_for_sale, payments,
+    register, some,
 )
 
 NOW = T0 + DELAY
 FLOOR = 1_000_000
 RIGHTS_FLOOR = 4_000_000
-
-
-@sp.module
-def bundle():
-    mint_request: type = sp.record(
-        to_=sp.address, token_id=sp.nat, amount=sp.nat
-    ).layout(("to_", ("token_id", "amount")))
-    mark_request: type = sp.record(token_id=sp.nat, holder=sp.address).layout(
-        ("token_id", "holder")
-    )
-
-    class MintThenRights(sp.Contract):
-        """A test minter: mints one copy, then asks for the commercial rights
-        mark for `holder`, in the same operation."""
-
-        def __init__(self, collection):
-            self.data.collection = sp.cast(collection, sp.address)
-
-        @sp.entrypoint
-        def go(self, token_id, to_, holder, price, rights):
-            sp.cast(token_id, sp.nat)
-            sp.cast(price, sp.mutez)
-            sp.cast(rights, sp.mutez)
-            mint = sp.contract(sp.list[mint_request], self.data.collection,
-                               entrypoint="mint").unwrap_some()
-            sp.transfer([sp.record(to_=to_, token_id=token_id, amount=1)], price, mint)
-            add = sp.contract(mark_request, self.data.collection,
-                              entrypoint="add_commercial_rights").unwrap_some()
-            sp.transfer(sp.record(token_id=token_id, holder=holder), rights, add)
 
 
 def add_rights(env, token_id, holder, paid=RIGHTS_FLOOR, sender=None, **kwargs):
@@ -90,9 +62,9 @@ def test_commercial_rights():
     plain = register(env, cap=1)
     edition = register(env, cap=5)
 
-    sc.h2("Never before the copy exists, and never for anyone but its holder")
+    sc.h2("Never before the copy is sold, and never for anyone but its holder")
     add_rights(env, art, buyer, _valid=False, _exception="NOT_HOLDER")
-    mint(env, art, 1, buyer, paid=FLOOR)
+    give(env, art, 1, buyer, price=FLOOR)
     add_rights(env, art, alice, _valid=False, _exception="NOT_HOLDER")
 
     sc.h2("Only a minter adds the mark, paying at least the commercial floor")
@@ -113,9 +85,9 @@ def test_commercial_rights():
     add_rights(env, art, buyer, _valid=False, _exception="HAS_COMMERCIAL_RIGHTS")
 
     sc.h2("An artwork registered without a commercial floor never has them")
-    mint(env, plain, 1, buyer)
+    give(env, plain, 1, buyer)
     add_rights(env, plain, buyer, _valid=False, _exception="NO_COMMERCIAL_RIGHTS")
-    mint(env, edition, 2, buyer)
+    give(env, edition, 2, buyer)
     add_rights(env, edition, buyer, _valid=False, _exception="NO_COMMERCIAL_RIGHTS")
 
     sc.h2("The mark belongs to the token: it follows the copy, and burning keeps it")
@@ -131,35 +103,34 @@ def test_commercial_rights():
 
 
 @sp.add_test()
-def test_rollback_after_mint():
-    sc = sp.test_scenario("commercial_rollback", [bundle])
+def test_rollback():
+    sc = sp.test_scenario("commercial_rollback")
     env = deploy(sc)
-    c, buyer, alice = env.collection, env.acc.buyer, env.acc.alice
-    b = bundle.MintThenRights(c.address)
-    sc += b
-    for wallet in (env.acc.admin, env.acc.guardian):
-        c.propose_minter(b.address, _sender=wallet, _now=at(NOW))
+    c, buyer = env.collection, env.acc.buyer
     art = register(env, cap=1, floor=FLOOR, commercial_floor=RIGHTS_FLOOR)
+    list_for_sale(env, art, price=FLOOR)
 
-    def go(holder, **kwargs):
-        b.go(token_id=art, to_=buyer.address, holder=holder.address, price=sp.mutez(FLOOR),
-             rights=sp.mutez(RIGHTS_FLOOR), _sender=buyer,
-             _amount=sp.mutez(FLOOR + RIGHTS_FLOOR), _now=at(NOW), **kwargs)
-
-    sc.h2("A mark refused after the copy was minted undoes the whole operation, its payment too")
-    go(alice, _valid=False, _exception="NOT_HOLDER")
-    sc.verify(c.data.editions[art].minted == 0)
+    sc.h2("A purchase with the rights the sale contract refuses undoes the hand-over and the mark")
+    buy(env, art, 1, FLOOR + RIGHTS_FLOOR, commercial=True, _valid=False,
+        _exception="NO_COMMERCIAL_PRICE")
+    sc.verify(held(c, art) == 1)
     sc.verify(balance(c, buyer, art) == 0)
-    go(buyer)
+    sc.verify(~c.data.editions[art].commercial)
+    sc.verify(c.data.editions[art].sold == 0)
+    env.sale.set_commercial_price(token_id=art, price=sp.mutez(RIGHTS_FLOOR),
+                                  _sender=env.acc.admin, _now=at(NOW))
+    buy(env, art, 1, FLOOR + RIGHTS_FLOOR, commercial=True)
     sc.verify(c.data.editions[art].commercial)
+    sc.verify(balance(c, buyer, art) == 1)
 
 
 # The copy (its floor), the rights (their floor), then the plain 1/1 and the
 # edition's two copies (one mutez each): all reached the payout wallet. In the
-# rollback scenario, only the purchase that went through is counted.
+# rollback scenario, only the purchase that went through is counted: the copy
+# and its rights in one payment.
 payout = WALLETS["payout"]
 for scenario, amounts in [("commercial_collection", [FLOOR, RIGHTS_FLOOR, 1, 2]),
-                          ("commercial_rollback", [FLOOR, RIGHTS_FLOOR])]:
+                          ("commercial_rollback", [FLOOR + RIGHTS_FLOOR])]:
     expected = [(amount, payout) for amount in amounts]
     assert payments(scenario) == expected, (scenario, payments(scenario))
 print("payments ok")

@@ -1,10 +1,17 @@
-"""The minter list of the collection contract.
+"""The minter list of the collection contract: the sale contracts it accepts.
 
-Only listed contracts can mint: the sale contract now, an auction contract
-later. Adding one is decided by the votes in control.py: when both wallets
+A purchase names one of them (the collection's `buy`), and only they can add
+the commercial rights mark: the sale contract now, an auction contract later.
+(They are still called minters: a purchase from an open edition creates its
+copies.) Adding one is decided by the votes in control.py: when both wallets
 vote for it, it is added at once; when one wallet votes and the other hasn't
 voted, either wallet can confirm it 48 hours later. Removing one is
 immediate and either wallet can do it. Every step emits an event.
+
+Anyone can name any minter in a purchase, so a minter's `record` is the only
+check between a purchase and the floors: a minter that makes purchases itself
+(an auction settling, a claim) must check in `record` that the purchase is its
+own (`purchase.buyer == sp.self_address`), or anyone could buy through it.
 """
 
 import smartpy as sp

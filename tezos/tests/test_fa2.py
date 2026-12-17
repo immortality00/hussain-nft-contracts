@@ -1,15 +1,16 @@
 """FA2 behaviour from the library, and tez refused on every entry point.
 
-Only buy, buy_commercial_rights, mint and add_commercial_rights (each passes
-the price straight on) and the payout contract's default take tez; every
-other entry point of the three contracts refuses it.
+Only the collection's buy and add_commercial_rights and the sale's
+buy_commercial_rights (each passes the price straight on) and the payout
+contract's default take tez; every other entry point of the three contracts
+refuses it (the sale's record too: only the collection calls it, with none).
 """
 
 import smartpy as sp
 from smartpy.templates import fa2_lib
 
 from deploy.metadata import utf8
-from tests.setup import DELAY, T0, at, balance, deploy, ipfs, mint, register
+from tests.setup import DELAY, T0, at, balance, deploy, give, ipfs, register
 
 NOW = T0 + DELAY
 TEZ = sp.mutez(1)
@@ -37,7 +38,7 @@ t = fa2_lib.t
 def minted_env(sc):
     env = deploy(sc)
     art = register(env, cap=10)
-    mint(env, art, 5, env.acc.alice)
+    give(env, art, 5, env.acc.alice)
     return env, art
 
 
@@ -85,7 +86,7 @@ def test_transfers_and_operators():
     c.burn([sp.record(from_=alice.address, token_id=art, amount=9)], _sender=alice, _now=at(NOW),
            _valid=False, _exception="FA2_INSUFFICIENT_BALANCE")
     sc.verify(balance(c, alice, art) == 1)
-    sc.verify(c.data.supply[art] == 4)
+    sc.verify(c.data.supply[art] == 9)
 
 
 @sp.add_test()
@@ -124,6 +125,7 @@ def test_tez_refused_everywhere():
     c.register(metadata_uri=ipfs(50), cap=sp.Some(1), mint_end=None, floor=sp.mutez(1),
                commercial_floor=None, _sender=admin, **no)
     c.retire(art, _sender=admin, **no)
+    c.close(art, _sender=admin, **no)
     c.add_history(token_id=art, text=utf8("x"), uri=None, _sender=admin, **no)
     c.propose_minter(alice.address, _sender=admin, **no)
     c.cancel_minter(alice.address, _sender=admin, **no)

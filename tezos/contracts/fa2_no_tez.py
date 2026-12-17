@@ -7,7 +7,8 @@ Two more changes. In burn, only a copy's owner can burn it: the library
 also lets the owner's operators burn, which would let a marketplace that
 was approved to sell a copy destroy it instead. In transfer, no copy can be
 sent to this contract or to the payout contract, which could never move it
-again.
+again (the collection holds unsold copies itself: they are created there at
+registration, and leave only through its `buy`).
 
 Adapted from SmartPy's FA2 library (smartpy-tezos 0.25.1, templates/fa2_lib.py):
 

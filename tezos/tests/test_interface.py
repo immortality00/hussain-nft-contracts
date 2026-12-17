@@ -1,9 +1,11 @@
 """The compiled contracts expose exactly the planned entry points and views.
 
 Nothing else: no way to change token or contract metadata, to pause or move
-anyone's tokens, or to withdraw tez. And the sale's `bought` big map and the
-events hussain.art decodes keep the field names it reads off-chain (TzKT names
-fields from these annotations).
+anyone's tokens, or to withdraw tez. And what hussain.art reads or sends by
+name keeps its field names (TzKT names fields from these annotations, and a
+wallet builds a call from them): the sale's `bought` big map, the collection's
+editions, the collection's `buy` and the sale's `record`, and the events it
+decodes.
 """
 
 import json
@@ -102,6 +104,34 @@ def test_interface():
     ]:
         if emitted.get(tag) != want_fields:
             problems.append("sale %s event: %s" % (tag, emitted.get(tag)))
+    collection_code = compiled("interface", 1)
+    storage = [part for part in collection_code if part["prim"] == "storage"][0]
+    value = annotated(storage, "%editions")["args"][1]
+    names = sorted(name for name, _ in fields(value))
+    want_names = sorted(["%cap", "%closed", "%commercial", "%commercial_floor", "%floor",
+                         "%history_count", "%mint_end", "%minted", "%retired", "%sold"])
+    if names != want_names:
+        problems.append("collection editions: %s" % names)
+    for label, code, entrypoint, want_fields in [
+        ("collection", collection_code, "%buy",
+         ["%commercial", "%quantity", "%recipient", "%seller", "%token_id"]),
+        ("sale", compiled("interface", 2), "%record",
+         ["%buyer", "%commercial", "%paid", "%quantity", "%recipient", "%token_id"]),
+    ]:
+        parameter = [part for part in code if part["prim"] == "parameter"][0]
+        node = annotated(parameter["args"][0], entrypoint)
+        got = sorted(name for arg in node["args"] for name, _ in fields(arg))
+        if got != want_fields:
+            problems.append("%s %s parameter: %s" % (label, entrypoint, got))
+    collection_events = events(collection_code)
+    for tag, want_fields in [
+        ("%closed", [("%burned", "nat"), ("%token_id", "nat")]),
+        ("%bought", [("%buyer", "address"), ("%commercial", "bool"), ("%created", "nat"),
+                     ("%paid", "mutez"), ("%quantity", "nat"), ("%recipient", "address"),
+                     ("%seller", "address"), ("%token_id", "nat")]),
+    ]:
+        if collection_events.get(tag) != want_fields:
+            problems.append("collection %s event: %s" % (tag, collection_events.get(tag)))
     if problems:
         raise AssertionError("; ".join(problems))
     print("interface ok")

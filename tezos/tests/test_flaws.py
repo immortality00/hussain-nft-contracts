@@ -11,7 +11,7 @@ from the contracts it calls through).
 
 import smartpy as sp
 
-from tests.setup import DELAY, T0, at, balance, bought, deploy, list_for_sale, register
+from tests.setup import DELAY, T0, at, balance, bought, buy, deploy, list_for_sale, register
 
 
 @sp.module
@@ -40,14 +40,16 @@ def attacker():
 
         @sp.entrypoint
         def buy_for(self, token_id):
-            """Buys one copy, as itself, for whoever calls it."""
+            """Buys one copy from the collection, as itself, for whoever calls it."""
             sp.cast(token_id, sp.nat)
             target = sp.contract(
-                sp.record(token_id=sp.nat, quantity=sp.nat, recipient=sp.address, commercial=sp.bool),
-                self.data.sale, entrypoint="buy",
+                sp.record(seller=sp.address, token_id=sp.nat, quantity=sp.nat, recipient=sp.address,
+                          commercial=sp.bool),
+                self.data.collection, entrypoint="buy",
             )
             sp.transfer(
-                sp.record(token_id=token_id, quantity=1, recipient=sp.sender, commercial=False),
+                sp.record(seller=self.data.sale, token_id=token_id, quantity=1, recipient=sp.sender,
+                          commercial=False),
                 sp.amount, target.unwrap_some(),
             )
 
@@ -76,8 +78,7 @@ def test_sender_not_source():
     art = register(env, cap=1, commercial_floor=2)
     list_for_sale(env, art, price=1)
     buyer = env.acc.buyer
-    env.sale.buy(token_id=art, quantity=1, recipient=buyer.address, commercial=False,
-                 _sender=buyer, _amount=sp.mutez(1), _now=now)
+    buy(env, art, 1, 1)
     env.sale.set_commercial_price(token_id=art, price=sp.mutez(2), _sender=env.acc.admin, _now=now)
     proxy.buy_rights_for(art, _sender=buyer, _amount=sp.mutez(2), _now=now,
                          _valid=False, _exception="NOT_HOLDER")
@@ -86,11 +87,8 @@ def test_sender_not_source():
     sc.h2("A purchase through a contract counts the contract, not the wallet that signed")
     edition = register(env, cap=10)
     list_for_sale(env, edition, price=1, max_per_wallet=1)
-    env.sale.buy(token_id=edition, quantity=1, recipient=buyer.address, commercial=False,
-                 _sender=buyer, _amount=sp.mutez(1), _now=now)
-    env.sale.buy(token_id=edition, quantity=1, recipient=buyer.address, commercial=False,
-                 _sender=buyer, _amount=sp.mutez(1), _now=now, _valid=False,
-                 _exception="WALLET_LIMIT")
+    buy(env, edition, 1, 1)
+    buy(env, edition, 1, 1, _valid=False, _exception="WALLET_LIMIT")
     proxy.buy_for(edition, _sender=buyer, _amount=sp.mutez(1), _now=now)
     sc.verify(bought(env, buyer, edition) == 1)
     sc.verify(env.sale.data.bought[sp.record(token_id=edition, buyer=proxy.address)] == 1)

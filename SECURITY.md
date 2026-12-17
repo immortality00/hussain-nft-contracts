@@ -21,13 +21,16 @@ vulnerability**. Please don't open a public issue for anything that could put co
   once their block is final, alerts the owner by push and email: each vote, objection, new wallet or
   minter and pause or resume of all sales on its own, every artwork change and sale in one summary
   per check (since 2026-12-02). It shows only what it registered and wrote itself (the rules below).
+- **Unsold copies are held by the permanent collection itself, from registration.** No wallet,
+  the admin's included, can move one: they leave only through a purchase (`buy`), or are
+  destroyed by `retire` (nothing sold yet) or `close` (the edition ends at what has sold).
 - **A floor price per artwork, fixed at registration and enforced by the permanent collection on
-  every mint**, whichever minter sends it. The payment always goes on to the payout contract in
-  the same operation.
+  every purchase**, whichever sale contract is named. The payment always goes on to the payout
+  contract in the same operation.
 - **Commercial rights the same way.** A 1/1's commercial floor is fixed at registration, and the
-  permanent collection adds the commercial rights mark only for the wallet holding the copy,
-  only when paid at least that floor (sent on to the payout contract in the same operation), and
-  only once. Nothing clears it.
+  permanent collection sets the commercial rights mark only with the copy's purchase or for the
+  wallet holding the copy, only when paid at least that floor (sent on to the payout contract in
+  the same operation), and only once. Nothing clears it.
 
 ## What a stolen wallet can and can't do
 
@@ -38,15 +41,18 @@ vulnerability**. Please don't open a public issue for anything that could put co
   to the payout wallet, and only the copy's holder (or, with the copy, its recipient) can buy the
   rights;
 - register new artworks, never with metadata already registered;
-- add history records, pause or remove listings, pause all sales, retire an artwork no copy
-  exists of (its link stays used, so its metadata can never come back with lower floors);
+- add history records, pause or remove listings, pause all sales, retire an artwork nothing has
+  sold of (its link stays used, so its metadata can never come back with lower floors), or close
+  an edition: either destroys the copies the collection still holds, and takes nothing from a
+  collector;
 - vote for a new admin, guardian, minter or payout wallet, which is ready after 48 hours unless
-  the guardian objects. Even a minter added that way pays at least the floor for every copy, to
-  the payout wallet.
+  the guardian objects. Even a sale contract added that way can't sell a copy for less than its
+  floor, and the payment still goes to the payout wallet.
 
 **The guardian wallet alone** can vote or object, pause all sales and remove a minter.
 
-**Neither can** take a sold copy, lower a floor, mint a copy for less than its floor, raise a cap,
+**Neither can** take a copy, sold or held, lower a floor, sell a copy for less than its floor,
+raise a cap,
 change metadata, add the commercial rights mark below its floor or for a wallet that doesn't hold
 the copy, clear the mark, send money anywhere but the payout wallet, or undo or redirect a change
 both wallets voted for. With both wallets in
@@ -91,34 +97,63 @@ wallet with both, then accept with the new one.
   purchase made through a contract counts against that contract, and everyone using a shared one
   shares its count (`test_flaws`). No contract can tell people apart.
 - **The counts belong to the sale contract.** A replacement sale starts every count at zero, and
-  an old sale left as a minter still sells on its own rules: removing it as a minter is part of
-  every replacement (README, step 6). A minter voted in by a stolen wallet could sell without any
-  limit, at no less than the floors, to the payout wallet; the other wallet has 48 hours to object.
+  an old sale left as a minter can still be named in purchases, on its own rules: removing it as a
+  minter is part of every replacement (README, step 6). A sale contract voted in by a stolen wallet
+  could accept purchases without any limit, at no less than the floors, to the payout wallet; the
+  other wallet has 48 hours to object.
 - **The admin can change a listing's limit at once**, like its price. A stolen admin key could
   raise it; every copy still pays at least its floor to the payout wallet.
 - **Each wallet's first purchase of an artwork stores its count**, paid by the buyer with the
   purchase (about 0.017 tez, like a new holder's ledger entry). The counts are never removed.
-- **Copies can be burned by their owners only.** Burning lowers the supply but never the count of
-  copies minted, so it never reopens an edition.
+- **Copies can be burned by their owners only.** A limited edition's copies all exist from
+  registration, so burning one never reopens it.
+- **A held copy shows the collection as its holder** on explorers and marketplaces until it is
+  sold. An open edition keeps one held copy until it sells or the edition is closed; a limited
+  edition keeps its unsold copies until they sell or it is closed.
+- **The admin closes and retires alone, at once.** A stolen admin key could end editions early or
+  retire unsold artworks, destroying the copies the collection holds. It takes nothing from a
+  collector, sends no money anywhere, and every close and retire emits an event hussain.art alerts
+  on. Two choices were weighed: closing only after an edition's end would leave a limited edition
+  without an end impossible to close.
+- **Two refusals can't be run in SmartPy's simulator.** A purchase naming a wallet as the sale
+  contract fails on-chain (`NO_RECORD`): a Shadownet node answers None to `CONTRACT %record` on a
+  wallet (checked 2026-12-15), where the simulator answers Some. A recipient address carrying an
+  entrypoint is refused with the FA2 transfer's own check, which the simulator can't build an
+  address for. The tests use a voted-in contract without `record`, and the contract addresses.
 - **Operators can be approved for a token id before it is registered**, as FA2 allows. An operator
   can move a copy but never burn it.
 - **An open edition's end time has no upper limit.** It is the admin's choice at registration.
 - **Commercial rights are offered at registration or never.** A 1/1 registered without a
   commercial floor can never have the mark, and an edition can never offer the rights.
 - **Any minter can add the mark for a copy's holder** by paying at least the commercial floor
-  itself, the money going to the payout wallet. A minter voted in by a stolen wallet could
-  give a holder the rights for that floor; the owner always receives at least the floor.
+  itself, the money going to the payout wallet, and any sale contract can accept a purchase with
+  the rights at no less than the two floors. A minter voted in by a stolen wallet could give a
+  holder the rights for that floor; the owner always receives at least the floor.
 - **Only the holder can buy the rights after the purchase**, since `buy_commercial_rights` names
   its caller as the holder. A copy held by a contract (a marketplace escrow, a multisig) gets
   them only if that contract makes the call.
 - **The mark stays on a burned token.** With no copy left, nobody holds the rights.
+- **The commercial rights have their own switch.** Pausing or removing a 1/1's listing, or
+  closing its edition, ends the sale of the copy but not of its rights: its holder can still buy
+  them while they have a price. Removing the commercial price, or pausing all sales, stops them.
+- **Any buyer can name any minter in a purchase.** A minter's `record` is the only check between
+  a purchase and the floors, so a minter that makes purchases itself (an auction settling, a claim)
+  must check in `record` that the purchase is its own (`purchase.buyer` is itself), or anyone could
+  buy through it at the floors. The fixed-price sale contract makes none. The collection announces
+  every purchase (`bought`, with the sale contract named), and hussain.art alerts on any naming
+  another.
+- **Open-edition copies created for a buyer who calls through a contract** (a multisig wallet)
+  are written by an internal call, which objkt doesn't record for an existing token (measured on
+  mainnet). The copies are the buyer's, and TzKT shows them. A buyer's own wallet calling `buy`
+  directly is recorded, as objkt records every mint made by a direct call; held copies handed over
+  are transfers, which objkt records either way.
 - **A commercial price can outlive its use.** If another minter adds the mark, the sale contract
   keeps that token's commercial price until the admin removes it; buying the rights then fails as
   a whole, and nothing is paid.
 - **A copy can still be sent to the sale contract, or to any other address that can never move
-  it** (a mistyped one), as FA2 allows. That is its owner's choice, like burning it. Mints and
-  transfers to the collection, the payout contract or an address carrying an entrypoint are
-  refused.
+  it** (a mistyped one), as FA2 allows. That is its owner's choice, like burning it. Purchases
+  for the collection, the payout contract, any sale contract it accepts (its minters) or an address
+  carrying an entrypoint, and transfers to the first two or the last, are refused.
 - **Marketplaces show only the fixed token metadata.** It says that commercial rights, when
   bought, are recorded on-chain; the mark itself is read from the contract
   (`has_commercial_rights`, or the `edition` view), which is what hussain.art shows.
@@ -221,3 +256,40 @@ more ways; each was caught.
 | Everyone buying through one shared contract shares its count | Note | Sonnet | Kept: the count follows `sender` (Known limits, `test_flaws`) |
 | SECURITY.md still described a per-purchase limit | Low | Haiku | Rewritten |
 | Untested: a refusal from the collection after the count is written, refusals before it, the rights path at the limit, a huge quantity, the `bought` key layout and the `sale_set` and `sold` event types hussain.art reads by name | Low / note | Haiku, Sonnet, Opus | Tests: `test_wallet_limit_refusals`, the commercial case at the limit, and `test_interface` pinning the map's key and both events |
+
+### Round 6: Claude Opus, Sonnet and Haiku, on held copies and buying from the collection
+
+The collection now creates an artwork's copies at registration, held by its own address, and a
+collector buys from the collection (`buy`), which hands held copies over with an internal call to its
+own FA2 `transfer`, creates copies only for an open edition once its held copy is gone, checks the
+floors, pays the payout contract and asks the named sale contract to `record` the purchase. `mint` is
+gone; `retire` and the new `close` destroy held copies. Why: v1–v3 registered an artwork with no copy
+and minted each copy inside the sale contract's call, so a registered artwork showed nowhere before
+its first sale, and objkt records no copy another contract mints into an existing token (measured on
+mainnet, 2026-12-14/15: 0 of 83 such mints since 2024-02-20, against every mint made by a direct call
+to the collection and every transfer of a processed token). The FA2 library's optional
+`get_balance_of` view was dropped so the collection fits in one operation (29,935 of 32,768 bytes).
+Before the review: each new safeguard broken on purpose, 26 ways; 25 were caught by a test. The one
+left (removing `HAS_COMMERCIAL_RIGHTS` from `buy`) can't be reached: an unsold 1/1 can never carry
+the mark, since `add_commercial_rights` refuses the collection as holder, and a sold one can't be
+bought again. It stays as a second guard.
+
+| Finding | Severity | Found by | What was done |
+|---|---|---|---|
+| A sold 1/1's commercial rights can still be bought after its edition is closed | Medium | Haiku | Kept on purpose: closing ends the sale of copies; the rights belong to the copy, and removing their price stops them. Stated in README, Known limits and invariant 1; tested |
+| Pausing or removing one listing doesn't stop the rights | Low | Haiku | Kept as in v2 and v3, now stated (Known limits: "The commercial rights have their own switch"); tested |
+| A contract calling `buy` twice in one execution reads the held copies before the first hand-over runs | Low | Sonnet | Not so: Tezos runs the operations a call emits before the next call (depth first, since Florence), so the second purchase sees the first hand-over. `test_two_purchases_in_one_execution` proves it: with one copy left, the second purchase is refused (`EDITION_FULL`) and the whole call undone |
+| A copy can be bought for another sale contract the collection accepts, which could never move it | Note | Sonnet | Fixed: `buy` refuses every minter as recipient, not only the named one. Tested, and the old check fails that test |
+| A wallet voted in as a minter can add the mark for a holder at the commercial floor | Low | Haiku | Kept: already under Known limits; it can't be named in a purchase (it has no `record` entry point) |
+| A payout wallet that refused tez would stop every purchase | Note | Sonnet | Can't happen: the payout contract stores the wallet as a key hash, an implicit account, which never refuses tez |
+| Copies an open edition creates inside `buy` are ledger changes with no transfer call | Note | Sonnet | Expected: indexers read the ledger's changes. objkt records a mint made in a direct call to the collection; checked again on Shadownet before mainnet |
+| `add_history` accepts a retired artwork | Note | Haiku | Kept: harmless, and hussain.art shows only the records it wrote |
+| Untested: close then retire, rights after close, a paused listing and rights | Note | Sonnet, Haiku | Tests added |
+| A purchase through any sale contract but the watched one emits nothing a watcher reads (and the mark set with the copy skips `commercial_rights_added`) | Low | Opus | Fixed: the collection emits `bought` for every purchase (sale contract, buyer, recipient, copies, copies created, commercial rights, payment), pinned in `test_interface`; hussain.art alerts on one naming any other sale contract. 206 bytes; the collection is now 29,935 of 32,768 |
+| Anyone can name any minter, so a future minter that makes purchases itself is open to anyone through `record` | Note | Opus | Rule stated in `minters.py`, the README (step 5) and Known limits: such a minter checks in `record` that the purchase is its own |
+| Open-edition copies created for a buyer calling through a contract are internal mints objkt doesn't record | Note | Opus | Known limits. A wallet's direct purchase is recorded (objkt records direct-call mints into an existing token, e.g. mederu MOD's `buy` on mainnet); checked again on Shadownet before mainnet |
+| hussain.art reads `minted` for copies left, so every new edition would read Sold out; it never reads `closed` | Note | Opus | The site's switch to v4 reads `sold` and `closed` (NFT2d) |
+Opus also traced the compiled code: `buy`'s three operations run as hand-over, payment, then `record`;
+`record`'s type and the `edition` view match the sale's exactly; nothing ever credits the collection;
+`burn_held_` is a lambda using `SELF_ADDRESS`, which Michelson allows there; supply always equals the
+sum of balances.

@@ -11,7 +11,12 @@ import smartpy as sp
 def htypes():
     # One artwork's edition on the collection contract.
     # cap: None is an open edition (it must then have a mint_end).
-    # minted: copies ever minted; burning never lowers it.
+    # minted: copies ever created: at registration (held by the collection),
+    # and by an open edition's purchases once its held copy is gone. Burning
+    # never lowers it.
+    # sold: copies bought, whether handed over or created for the buyer.
+    # closed: the edition ended at what had sold; nothing more can be bought.
+    # mint_end: the edition's end: nothing can be bought from then on.
     # floor: the lowest price any sale may ever ask, fixed at registration.
     # commercial_floor: the lowest price of the artwork's commercial rights,
     # fixed at registration. None: they are never offered. Only a 1/1 can
@@ -19,24 +24,33 @@ def htypes():
     # commercial: the commercial rights mark. Set once, when paid for, and
     # never cleared. It belongs to the token: whoever holds the 1/1 has it.
     # The layout is pinned: the permanent collection's `edition` view returns
-    # this record, and every future minter must read it with this exact type.
+    # this record, and every future sale contract must read it with this
+    # exact type.
     edition: type = sp.record(
         cap=sp.option[sp.nat],
         minted=sp.nat,
+        sold=sp.nat,
+        closed=sp.bool,
         mint_end=sp.option[sp.timestamp],
         floor=sp.mutez,
         retired=sp.bool,
         history_count=sp.nat,
         commercial_floor=sp.option[sp.mutez],
         commercial=sp.bool,
-    ).layout(("cap", ("commercial", ("commercial_floor", ("floor", ("history_count",
-              ("mint_end", ("minted", "retired"))))))))
+    ).layout(("cap", ("closed", ("commercial", ("commercial_floor", ("floor", ("history_count",
+              ("mint_end", ("minted", ("retired", "sold"))))))))))
 
-    mint_request: type = sp.record(
-        to_=sp.address,
+    # What the collection tells the sale contract named in a purchase: the
+    # wallet that called `buy` and paid, the copies and who received them,
+    # whether the commercial rights came with them, and the whole payment.
+    purchase: type = sp.record(
+        buyer=sp.address,
         token_id=sp.nat,
-        amount=sp.nat,
-    ).layout(("to_", ("token_id", "amount")))
+        quantity=sp.nat,
+        recipient=sp.address,
+        commercial=sp.bool,
+        paid=sp.mutez,
+    ).layout(("buyer", ("commercial", ("paid", ("quantity", ("recipient", "token_id"))))))
 
     # A minter's request to add the commercial rights mark to the 1/1 that
     # `holder` holds.
@@ -78,7 +92,7 @@ def htypes():
     )
 
     # The sale contract counts the copies each buyer (the wallet that calls
-    # `buy` and pays) has bought of each artwork.
+    # the collection's `buy` and pays) has bought of each artwork.
     bought_key: type = sp.record(
         token_id=sp.nat,
         buyer=sp.address,

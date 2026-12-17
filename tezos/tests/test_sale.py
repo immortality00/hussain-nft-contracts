@@ -1,27 +1,15 @@
-"""Buying: exact price, sale window, the limit per wallet, pauses, and payment forwarded."""
+"""Buying from a listing: exact price, sale window, the limit per wallet, pauses, and
+payment forwarded. The collection's `buy` asks the sale contract (`record`), which
+checks its listing; test_buy.py covers what the collection checks itself."""
 
 import smartpy as sp
 
 from tests.setup import (
-    DAY, DELAY, T0, WALLETS, at, balance, bought, deploy, list_for_sale, payments, register,
+    DAY, DELAY, T0, WALLETS, at, balance, bought, buy, deploy, list_for_sale, payments, register,
 )
 
 NOW = T0 + DELAY
 PRICE = 2_500_000
-
-
-def buy(env, token_id, quantity, paid, now=NOW, buyer=None, recipient=None, **kwargs):
-    buyer = buyer or env.acc.buyer
-    env.sale.buy(
-        token_id=token_id,
-        quantity=quantity,
-        recipient=(recipient or buyer).address,
-        commercial=False,
-        _sender=buyer,
-        _amount=sp.mutez(paid),
-        _now=at(now),
-        **kwargs,
-    )
 
 
 @sp.add_test()
@@ -35,7 +23,7 @@ def test_buy():
     buy(env, art, 2, 2 * PRICE)
     buy(env, art, 2, 2 * PRICE - 1, _valid=False, _exception="WRONG_AMOUNT")
     buy(env, art, 2, 2 * PRICE + 1, _valid=False, _exception="WRONG_AMOUNT")
-    buy(env, art, 1, 0, _valid=False, _exception="WRONG_AMOUNT")
+    buy(env, art, 1, 0, _valid=False, _exception="BELOW_FLOOR")
     sc.verify(balance(env.collection, env.acc.buyer, art) == 2)
     sc.verify(env.sale.balance == sp.mutez(0))
 
@@ -54,24 +42,11 @@ def test_buy():
     buy(env, art, 2, 2 * PRICE, _valid=False, _exception="EDITION_FULL")
     buy(env, art, 1, PRICE)
     buy(env, art, 1, PRICE, _valid=False, _exception="EDITION_FULL")
-    sc.verify(env.collection.data.editions[art].minted == 25)
+    sc.verify(env.collection.data.editions[art].sold == 25)
     sc.verify(env.sale.balance == sp.mutez(0))
     sc.verify(env.payout.balance == sp.mutez(0))
     sc.verify(env.collection.balance == sp.mutez(0))
-    buy(env, 99, 1, PRICE, _valid=False, _exception="NO_SALE")
-
-
-@sp.add_test()
-def test_recipient():
-    sc = sp.test_scenario("sale_recipient")
-    env = deploy(sc)
-    art = register(env, cap=5)
-    list_for_sale(env, art, price=PRICE)
-    for contract in (env.collection, env.sale, env.payout):
-        env.sale.buy(token_id=art, quantity=1, recipient=contract.address, commercial=False,
-                     _sender=env.acc.buyer, _amount=sp.mutez(PRICE), _now=at(NOW), _valid=False,
-                     _exception="BAD_RECIPIENT")
-    sc.verify(env.collection.data.editions[art].minted == 0)
+    buy(env, 99, 1, PRICE, _valid=False, _exception="UNKNOWN_TOKEN")
 
 
 @sp.add_test()
@@ -183,7 +158,7 @@ def test_wallet_limit():
     list_for_sale(env, art, price=PRICE, max_per_wallet=5)
     buy(env, art, 1, PRICE, _valid=False, _exception="WALLET_LIMIT")
     sc.verify(bought(env, buyer, art) == 5)
-    sc.verify(c.data.editions[art].minted == 14)
+    sc.verify(c.data.editions[art].sold == 14)
     sc.verify(env.sale.balance == sp.mutez(0))
 
 
@@ -193,7 +168,7 @@ def test_wallet_limit_refusals():
     env = deploy(sc)
     alice, bob = env.acc.alice, env.acc.bob
 
-    sc.h2("A purchase the collection refuses, after the count is written, counts nothing")
+    sc.h2("A purchase the collection refuses counts nothing")
     single = register(env, cap=1)
     list_for_sale(env, single, price=PRICE, max_per_wallet=3)
     buy(env, single, 1, PRICE, buyer=bob)
@@ -210,7 +185,7 @@ def test_wallet_limit_refusals():
     buy(env, timed, 2, 2 * PRICE, buyer=alice, now=end, _valid=False, _exception="MINTING_ENDED")
     sc.verify(bought(env, alice, timed) == 0)
 
-    sc.h2("Refusals before the count leave it as it was")
+    sc.h2("The listing's own refusals leave the count as it was")
     list_for_sale(env, edition, price=PRICE, start=NOW + DAY, end=NOW + 2 * DAY, max_per_wallet=3)
     buy(env, edition, 1, PRICE, buyer=alice, _valid=False, _exception="NOT_STARTED")
     buy(env, edition, 1, PRICE, buyer=alice, now=NOW + 2 * DAY, _valid=False, _exception="SALE_ENDED")

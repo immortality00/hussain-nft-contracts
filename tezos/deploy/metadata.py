@@ -32,7 +32,7 @@ def _common(name, description, interfaces):
     return {
         "name": name,
         "description": STATEMENT + " " + description,
-        "version": "3.0.0",
+        "version": "4.0.0",
         "homepage": "https://hussain.art",
         "authors": ["Hussain Marzooq <https://hussain.art>"],
         "license": {"name": "MIT"},

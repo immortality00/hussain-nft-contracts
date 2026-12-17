@@ -35,8 +35,10 @@ def main():
     with open(args.base + ".json") as a, open(args.base + ".storage.json") as b:
         code, storage = json.load(a), json.load(b)
     head = "/chains/main/blocks/head"
+    # show_types off: the node otherwise answers with every instruction's type,
+    # about 267 MB for the collection, and the connection can drop partway.
     call(args.network, head + "/helpers/scripts/typecheck_code",
-         {"program": code, "gas": "1040000", "legacy": False})
+         {"program": code, "gas": "1040000", "legacy": False, "show_types": False})
     origination = {"kind": "origination", "source": NOBODY, "fee": "1000000", "counter": "1",
                    "gas_limit": "100000", "storage_limit": "60000", "balance": "0",
                    "script": {"code": code, "storage": storage}}

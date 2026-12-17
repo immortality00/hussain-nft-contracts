@@ -1,28 +1,35 @@
-"""The sale contract: sells editions at a fixed price, minting on purchase.
+"""The sale contract: fixed-price listings of the collection's artworks.
 
-Replaceable: it is one minter of the collection contract; an auction
-contract can be added later beside it without touching any token.
+Replaceable: it is one of the sale contracts the collection accepts (its
+minters); an auction contract can be added later beside it without touching
+any token.
 
-A purchase pays exactly price x quantity and passes the whole amount with
-the mint call; the collection checks it against the floor and sends it on
-to the payout contract in the same operation, so this contract never holds
-tez. A listing can never ask less than the artwork's floor price (read from
-the collection), and listings, price changes and removals take effect at
-once. Either wallet can pause all sales; only the
-admin can resume them. No function can touch anyone's tokens.
+A collector buys from the collection (its `buy`, naming this contract). The
+collection hands over the copies, sends the payment on to the payout
+contract, then calls `record` here with what was bought. `record` accepts
+the purchase only if this contract's listing allows it: sales on, the
+listing open and not paused, the buyer within its limit per wallet, and the
+payment exactly price x quantity (plus the commercial price when the rights
+come with the copy). Any refusal undoes the whole purchase. Only the
+collection can call `record`, and this contract never holds tez. A listing
+can never ask less than the artwork's floor price (read from the
+collection), and listings, price changes and removals take effect at once.
+Either wallet can pause all sales; only the admin can resume them. No
+function can touch anyone's tokens.
 
 Each listing sets how many copies one wallet may buy. The contract counts
-every copy each buyer (the wallet that calls `buy` and pays) has bought of
-each artwork, over all its purchases, whoever received them; what a wallet
-holds, sends or receives changes nothing. The counts outlive a listing:
-changing the limit, or removing the listing and listing again, keeps them.
+every copy each buyer (the wallet that calls the collection's `buy` and
+pays) has bought of each artwork, over all its purchases, whoever received
+them; what a wallet holds, sends or receives changes nothing. The counts
+outlive a listing: changing the limit, or removing the listing and listing
+again, keeps them.
 
 A 1/1 that offers commercial rights can have a commercial price, never
-below their floor. They are bought with the copy in one purchase
-(buy with commercial=True), or later by whoever holds the copy
-(buy_commercial_rights). The collection adds the mark only for the holder
-and sends the payment on to the payout contract. Removing the commercial
-price stops both at once, and pausing all sales stops them too.
+below their floor. They are bought with the copy in one purchase (the
+collection's `buy` with commercial), or later by whoever holds the copy
+(buy_commercial_rights here, which asks the collection to add the mark).
+Removing the commercial price stops both at once, and pausing all sales
+stops them too.
 """
 
 import smartpy as sp
@@ -56,15 +63,6 @@ def sale():
             assert not edition.retired, "RETIRED"
             return edition
 
-        @sp.private(with_storage="read-only", with_operations=True)
-        def add_rights_(self, params):
-            """Asks the collection to add the commercial rights mark, passing the payment."""
-            sp.cast(params, sp.record(request=htypes.commercial_request, paid=sp.mutez))
-            add = sp.contract(
-                htypes.commercial_request, self.data.collection, entrypoint="add_commercial_rights"
-            ).unwrap_some(error="NO_RIGHTS_ENTRYPOINT")
-            sp.transfer(params.request, params.paid, add)
-
         @sp.entrypoint
         def set_sale(self, token_id, price, start, end, max_per_wallet):
             sp.cast(token_id, sp.nat)
@@ -80,6 +78,7 @@ def sale():
                 case None:
                     pass
             edition = self.edition_(token_id)
+            assert not edition.closed, "CLOSED"
             # The floor is never zero, so neither is any price.
             assert price >= edition.floor, "BELOW_FLOOR"
             paused = False
@@ -147,13 +146,14 @@ def sale():
             sp.emit(paused, tag="all_paused")
 
         @sp.entrypoint
-        def buy(self, token_id, quantity, recipient, commercial):
-            sp.cast(token_id, sp.nat)
-            sp.cast(quantity, sp.nat)
-            sp.cast(recipient, sp.address)
-            sp.cast(commercial, sp.bool)
+        def record(self, purchase):
+            sp.cast(purchase, htypes.purchase)
+            # Only the collection reports purchases: it has already handed over
+            # the copies and sent the payment on, and undoes both if this fails.
+            assert sp.sender == self.data.collection, "NOT_COLLECTION"
+            assert sp.amount == sp.mutez(0), "NO_TEZ"
             assert not self.data.paused, "SALES_PAUSED"
-            listing = self.data.sales.get(token_id, error="NO_SALE")
+            listing = self.data.sales.get(purchase.token_id, error="NO_SALE")
             assert not listing.paused, "SALE_PAUSED"
             assert sp.now >= listing.start, "NOT_STARTED"
             match listing.end:
@@ -161,42 +161,27 @@ def sale():
                     assert sp.now < e, "SALE_ENDED"
                 case None:
                     pass
-            assert quantity > 0, "BAD_QUANTITY"
             # Every copy this buyer has bought of the artwork here, this purchase
             # included, whoever received them. A purchase that fails counts
             # nothing: its storage change is undone with it.
-            key = sp.record(token_id=token_id, buyer=sp.sender)
-            bought = self.data.bought.get(key, default=0) + quantity
+            key = sp.record(token_id=purchase.token_id, buyer=purchase.buyer)
+            bought = self.data.bought.get(key, default=0) + purchase.quantity
             assert bought <= listing.max_per_wallet, "WALLET_LIMIT"
             self.data.bought[key] = bought
-            price = sp.mul(listing.price, quantity)
+            price = sp.mul(listing.price, purchase.quantity)
             rights = sp.mutez(0)
-            if commercial:
-                # Commercial rights come with a single copy, at their own price,
-                # which is used up by this purchase.
-                assert quantity == 1, "BAD_QUANTITY"
-                rights = self.data.commercial_prices.get(token_id, error="NO_COMMERCIAL_PRICE")
-                del self.data.commercial_prices[token_id]
-            assert sp.amount == price + rights, "WRONG_AMOUNT"
-            # A copy sent here could never be moved again (the collection
-            # refuses itself and the payout contract).
-            assert recipient != sp.self_address, "BAD_RECIPIENT"
-            mint = sp.contract(
-                sp.list[htypes.mint_request], self.data.collection, entrypoint="mint"
-            ).unwrap_some(error="NO_MINT_ENTRYPOINT")
-            sp.transfer(
-                [sp.record(to_=recipient, token_id=token_id, amount=quantity)],
-                price,
-                mint,
-            )
-            if commercial:
-                # Runs after the mint, so the recipient holds the copy by then.
-                self.add_rights_(sp.record(
-                    request=sp.record(token_id=token_id, holder=recipient), paid=rights
-                ))
+            if purchase.commercial:
+                # Commercial rights come at their own price, which this purchase
+                # uses up (the collection allows them on a single copy only).
+                rights = self.data.commercial_prices.get(
+                    purchase.token_id, error="NO_COMMERCIAL_PRICE"
+                )
+                del self.data.commercial_prices[purchase.token_id]
+            assert purchase.paid == price + rights, "WRONG_AMOUNT"
             sp.emit(
-                sp.record(token_id=token_id, quantity=quantity, recipient=recipient,
-                          buyer=sp.sender, paid=sp.amount, commercial=commercial),
+                sp.record(token_id=purchase.token_id, quantity=purchase.quantity,
+                          recipient=purchase.recipient, buyer=purchase.buyer,
+                          paid=purchase.paid, commercial=purchase.commercial),
                 tag="sold",
             )
 
@@ -207,10 +192,12 @@ def sale():
             price = self.data.commercial_prices.get(token_id, error="NO_COMMERCIAL_PRICE")
             assert sp.amount == price, "WRONG_AMOUNT"
             del self.data.commercial_prices[token_id]
-            # The collection adds the mark only if the caller holds the copy.
-            self.add_rights_(sp.record(
-                request=sp.record(token_id=token_id, holder=sp.sender), paid=sp.amount
-            ))
+            # The collection adds the mark only if the caller holds the copy, and
+            # sends the payment on to the payout contract.
+            add = sp.contract(
+                htypes.commercial_request, self.data.collection, entrypoint="add_commercial_rights"
+            ).unwrap_some(error="NO_RIGHTS_ENTRYPOINT")
+            sp.transfer(sp.record(token_id=token_id, holder=sp.sender), sp.amount, add)
             sp.emit(
                 sp.record(token_id=token_id, holder=sp.sender, paid=sp.amount),
                 tag="commercial_rights_sold",
