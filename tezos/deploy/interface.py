@@ -13,7 +13,7 @@ COLLECTION_ENTRYPOINTS = CONTROL | {
 COLLECTION_VIEWS = {"edition", "has_commercial_rights"}
 
 PAYOUT_ENTRYPOINTS = CONTROL | {
-    "default", "propose_payout", "cancel_payout", "accept_payout",
+    "default", "forward_fa12", "forward_fa2", "propose_payout", "cancel_payout", "accept_payout",
 }
 PAYOUT_VIEWS = set()
 
@@ -22,6 +22,12 @@ SALE_ENTRYPOINTS = CONTROL | {
     "set_commercial_price", "set_paused", "set_sale", "set_sale_paused",
 }
 SALE_VIEWS = set()
+
+OFFERS_ENTRYPOINTS = CONTROL | {
+    "accept", "accept_held", "decline", "offer", "record", "return_expired", "set_paused",
+    "set_royalty", "withdraw",
+}
+OFFERS_VIEWS = set()
 
 
 def _section(code, prim):

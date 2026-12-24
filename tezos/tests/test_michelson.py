@@ -2,7 +2,7 @@
 
 A small Micheline reader (tokens, sequences, primitive applications), used
 only here, reads deploy/michelson.py's output; the result must equal
-SmartPy's JSON for all three contracts and their starting storage.
+SmartPy's JSON for all four contracts and their starting storage.
 """
 
 import glob
@@ -67,7 +67,7 @@ def same(code, sections):
 
 def main():
     files = glob.glob(os.path.join("interface", "step_*_cont_*_contract.json"))
-    assert len(files) == 3, "run test_interface.py first: %s" % files
+    assert len(files) == 4, "run test_interface.py first: %s" % files
     for path in files:
         with open(path) as handle:
             code = json.load(handle)

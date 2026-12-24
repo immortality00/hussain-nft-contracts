@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import smartpy as sp
 
 from contracts.collection import collection
+from contracts.offers import offers
 from contracts.payout import payout
 from contracts.sale import sale
 from deploy.metadata import collection_metadata, on_chain, plain_metadata, utf8
@@ -73,6 +74,20 @@ def deploy(sc, confirm_minter=True):
             c.propose_minter(minter, _sender=acc.admin, _now=at(T0))
             c.propose_minter(minter, _sender=acc.guardian, _now=at(T0))
     return SimpleNamespace(acc=acc, collection=c, payout=p, sale=s, next_id=0)
+
+
+def add_offers(sc, env, vote=True):
+    """The offers contract beside the sale, voted in as a minter by both wallets."""
+    o = offers.Offers(
+        env.acc.admin.address, env.acc.guardian.address, env.collection.address, env.payout.address,
+        on_chain(plain_metadata("Test offers", "Test offers contract")),
+    )
+    sc += o
+    if vote:
+        for wallet in (env.acc.admin, env.acc.guardian):
+            env.collection.propose_minter(o.address, _sender=wallet, _now=at(T0))
+    env.offers = o
+    return o
 
 
 def buy(env, token_id, quantity, paid, buyer=None, recipient=None, commercial=False,

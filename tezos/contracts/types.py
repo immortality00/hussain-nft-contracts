@@ -1,4 +1,4 @@
-"""Types shared by the three contracts.
+"""Types shared by the contracts.
 
 They all use these exact definitions, so a value one contract sends or
 returns always has the type another expects.
@@ -97,3 +97,22 @@ def htypes():
         token_id=sp.nat,
         buyer=sp.address,
     ).layout(("token_id", "buyer"))
+
+    # A collector's offer on the offers contract: `amount` for one copy of
+    # `token_id`, held there until it is accepted, declined, withdrawn, or
+    # returned to `maker` (always a wallet) once `expiry` has passed.
+    offer: type = sp.record(
+        maker=sp.address,
+        token_id=sp.nat,
+        amount=sp.mutez,
+        expiry=sp.timestamp,
+    ).layout(("amount", ("expiry", ("maker", "token_id"))))
+
+    # What the offers contract announces when an offer ends without a sale
+    # (withdrawn, declined, returned): its tez went back to `maker`.
+    offer_closed: type = sp.record(
+        offer_id=sp.nat,
+        token_id=sp.nat,
+        maker=sp.address,
+        amount=sp.mutez,
+    ).layout(("amount", ("maker", ("offer_id", "token_id"))))

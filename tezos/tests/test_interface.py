@@ -14,10 +14,10 @@ import os
 import smartpy as sp
 
 from deploy.interface import (
-    COLLECTION_ENTRYPOINTS, COLLECTION_VIEWS, PAYOUT_ENTRYPOINTS, PAYOUT_VIEWS, SALE_ENTRYPOINTS,
-    SALE_VIEWS, entrypoints, views,
+    COLLECTION_ENTRYPOINTS, COLLECTION_VIEWS, OFFERS_ENTRYPOINTS, OFFERS_VIEWS, PAYOUT_ENTRYPOINTS,
+    PAYOUT_VIEWS, SALE_ENTRYPOINTS, SALE_VIEWS, entrypoints, views,
 )
-from tests.setup import deploy
+from tests.setup import add_offers, deploy
 
 
 def annotated(node, annot):
@@ -69,13 +69,15 @@ def compiled(scenario_dir, contract_index):
 @sp.add_test()
 def test_interface():
     sc = sp.test_scenario("interface")
-    deploy(sc, confirm_minter=False)
+    env = deploy(sc, confirm_minter=False)
+    add_offers(sc, env, vote=False)
 
     problems = []
     for label, index, want_eps, want_views in [
         ("payout", 0, PAYOUT_ENTRYPOINTS, PAYOUT_VIEWS),
         ("collection", 1, COLLECTION_ENTRYPOINTS, COLLECTION_VIEWS),
         ("sale", 2, SALE_ENTRYPOINTS, SALE_VIEWS),
+        ("offers", 3, OFFERS_ENTRYPOINTS, OFFERS_VIEWS),
     ]:
         code = compiled("interface", index)
         if entrypoints(code) != want_eps:
@@ -132,6 +134,38 @@ def test_interface():
     ]:
         if collection_events.get(tag) != want_fields:
             problems.append("collection %s event: %s" % (tag, collection_events.get(tag)))
+    offers_code = compiled("interface", 3)
+    storage = [part for part in offers_code if part["prim"] == "storage"][0]
+    offer_map = annotated(storage, "%offers")
+    got = sorted(name for name, _ in fields(offer_map["args"][1]))
+    if offer_map["args"][0] != {"prim": "nat"} or got != ["%amount", "%expiry", "%maker", "%token_id"]:
+        problems.append("offers map: %s" % offer_map)
+    royalties = annotated(storage, "%royalties")
+    if royalties["args"] != [{"prim": "nat"}, {"prim": "nat"}]:
+        problems.append("offers royalties map: %s" % royalties)
+    closed = [("%amount", "mutez"), ("%maker", "address"), ("%offer_id", "nat"), ("%token_id", "nat")]
+    offer_events = events(offers_code)
+    for tag, want_fields in [
+        ("%offer_made", [("%amount", "mutez"), ("%expiry", "timestamp"), ("%maker", "address"),
+                         ("%offer_id", "nat"), ("%token_id", "nat")]),
+        ("%offer_accepted", [("%amount", "mutez"), ("%maker", "address"), ("%offer_id", "nat"),
+                             ("%royalty", "mutez"), ("%seller", "address"), ("%token_id", "nat")]),
+        ("%offer_withdrawn", closed),
+        ("%offer_declined", closed),
+        ("%offer_returned", closed),
+        ("%royalty_set", [("%royalty", "nat"), ("%token_id", "nat")]),
+    ]:
+        if offer_events.get(tag) != want_fields:
+            problems.append("offers %s event: %s" % (tag, offer_events.get(tag)))
+    parameter = [part for part in offers_code if part["prim"] == "parameter"][0]
+    for entrypoint, want_fields in [
+        ("%offer", ["%expiry", "%token_id"]),
+        ("%set_royalty", ["%royalty", "%token_id"]),
+    ]:
+        node = annotated(parameter["args"][0], entrypoint)
+        got = sorted(name for arg in node["args"] for name, _ in fields(arg))
+        if got != want_fields:
+            problems.append("offers %s parameter: %s" % (entrypoint, got))
     if problems:
         raise AssertionError("; ".join(problems))
     print("interface ok")

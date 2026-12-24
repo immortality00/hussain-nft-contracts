@@ -32,7 +32,7 @@ def _common(name, description, interfaces):
     return {
         "name": name,
         "description": STATEMENT + " " + description,
-        "version": "4.0.0",
+        "version": "5.0.0",
         "homepage": "https://hussain.art",
         "authors": ["Hussain Marzooq <https://hussain.art>"],
         "license": {"name": "MIT"},
@@ -52,7 +52,7 @@ def collection_metadata(name, description):
 
 
 def plain_metadata(name, description):
-    """The sale and payout contracts' metadata: no tokens, no views."""
+    """The sale, offers and payout contracts' metadata: no tokens, no views."""
     return _common(name, description, ["TZIP-016"])
 
 

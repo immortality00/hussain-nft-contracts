@@ -6,6 +6,12 @@ metadata). Each payment goes on to the payout wallet in the same operation,
 so this contract never holds tez, and changing the payout wallet here moves
 both sales and the royalties of every artwork ever registered.
 
+A royalty can also arrive as a token: marketplaces pay royalties in the
+currency of the sale, and objkt's auctions and many of its offers are in
+oXTZ (an FA1.2 token). Either wallet can send any FA1.2 or FA2 token this
+contract holds on to the payout wallet (forward_fa12, forward_fa2), and
+nowhere else.
+
 The payout wallet is a key hash, so it can only ever be a plain wallet,
 which cannot refuse a payment. Changing it is decided by the votes in
 control.py, and the new wallet completes the change itself with its public
@@ -41,6 +47,50 @@ def payout():
             # skipped (Tezos refuses an empty transfer to a wallet).
             if sp.amount > sp.mutez(0):
                 sp.transfer((), sp.amount, sp.implicit_account(self.data.payout))
+
+        @sp.entrypoint
+        def forward_fa12(self, token, amount):
+            sp.cast(token, sp.address)
+            sp.cast(amount, sp.nat)
+            _ = self.signer_()
+            # FA1.2's transfer: (from, (to, value)), sent by the holder itself.
+            transfer = sp.contract(
+                sp.record(from_=sp.address, to_=sp.address, value=sp.nat).layout(
+                    ("from_ as from", ("to_ as to", "value"))),
+                token,
+                entrypoint="transfer",
+            ).unwrap_some(error="NOT_FA12")
+            wallet = sp.to_address(sp.implicit_account(self.data.payout))
+            sp.transfer(sp.record(from_=sp.self_address, to_=wallet, value=amount),
+                        sp.mutez(0), transfer)
+            sp.emit(sp.record(token=token, token_id=sp.cast(None, sp.option[sp.nat]), amount=amount,
+                              wallet=wallet),
+                    tag="tokens_forwarded")
+
+        @sp.entrypoint
+        def forward_fa2(self, token, token_id, amount):
+            sp.cast(token, sp.address)
+            sp.cast(token_id, sp.nat)
+            sp.cast(amount, sp.nat)
+            _ = self.signer_()
+            transfer = sp.contract(
+                sp.list[sp.record(
+                    from_=sp.address,
+                    txs=sp.list[sp.record(to_=sp.address, token_id=sp.nat, amount=sp.nat).layout(
+                        ("to_", ("token_id", "amount")))],
+                ).layout(("from_", "txs"))],
+                token,
+                entrypoint="transfer",
+            ).unwrap_some(error="NOT_FA2")
+            wallet = sp.to_address(sp.implicit_account(self.data.payout))
+            sp.transfer(
+                [sp.record(from_=sp.self_address,
+                           txs=[sp.record(to_=wallet, token_id=token_id, amount=amount)])],
+                sp.mutez(0),
+                transfer,
+            )
+            sp.emit(sp.record(token=token, token_id=sp.Some(token_id), amount=amount, wallet=wallet),
+                    tag="tokens_forwarded")
 
         @sp.entrypoint
         def propose_payout(self, candidate):

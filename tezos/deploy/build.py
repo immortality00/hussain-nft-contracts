@@ -8,6 +8,8 @@ Deploy in this order (each needs the addresses of the ones before):
         --admin tz1... --guardian tz1... --payout KT1...
     tezos/.venv/bin/python tezos/deploy/build.py sale --network shadownet \\
         --admin tz1... --guardian tz1... --collection KT1...
+    tezos/.venv/bin/python tezos/deploy/build.py offers --network shadownet \\
+        --admin tz1... --guardian tz1... --collection KT1... --payout KT1...
 
 --wallet is the payout wallet; --payout is the payout contract.
 Writes tezos/deployments/<network>-<version>/<name>.json and
@@ -34,6 +36,7 @@ sys.path.insert(0, HERE)
 import smartpy as sp  # noqa: E402
 
 from contracts.collection import collection  # noqa: E402
+from contracts.offers import offers  # noqa: E402
 from contracts.payout import payout  # noqa: E402
 from contracts.sale import sale  # noqa: E402
 from deploy.metadata import collection_metadata, on_chain, plain_metadata  # noqa: E402
@@ -47,7 +50,8 @@ NAMES = {
 }
 
 
-NEEDS = {"payout": ["wallet"], "collection": ["payout"], "sale": ["collection"]}
+NEEDS = {"payout": ["wallet"], "collection": ["payout"], "sale": ["collection"],
+         "offers": ["collection", "payout"]}
 WALLET, CONTRACT = ("tz1", "tz2", "tz3"), ("KT1",)
 
 
@@ -91,6 +95,15 @@ def originate(args):
             admin, guardian, sp.key_hash(args.wallet),
             on_chain(plain_metadata(name + " payout",
                                     "Passes every sale and royalty on to the payout wallet.")),
+        )
+    elif args.contract == "offers":
+        sc += offers.Offers(
+            admin, guardian, sp.address(args.collection), sp.address(args.payout),
+            on_chain(plain_metadata(
+                name + " offers",
+                "Offers on the collection's artworks, listed or not: the tez waits here until the "
+                "offer is accepted, declined, withdrawn or returned to its maker.",
+            )),
         )
     else:
         sc += sale.Sale(

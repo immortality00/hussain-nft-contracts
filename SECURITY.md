@@ -11,8 +11,14 @@ vulnerability**. Please don't open a public issue for anything that could put co
   browser. Nothing in this repository or on hussain.art holds a key.
 - **Buying never asks a collector for a token approval or a message signature.** It is one
   transaction at the exact price.
-- **No upgradeability.** The collection and payout contracts never change. A new sale or auction
-  contract can only be added as a minter.
+- **No upgradeability.** The collection and payout contracts never change. A new sale, offers or
+  auction contract can only be added as a minter.
+- **Only the offers contract holds tez, and only its open offers.** An offer is made by a wallet,
+  never a contract, so its tez can always go back. It leaves only to its maker (withdrawn,
+  declined, or returned by anyone once expired), into the collection's `buy` when the admin accepts
+  it for a held copy, or as a holder's sale when a holder accepts it (the artwork's royalty to the
+  payout contract, the rest to the holder). Withdrawing, declining and returning work while sales
+  are paused. No entry point takes an offer's tez anywhere else.
 - **Two wallets, one rule.** Changing an admin, a guardian, a minter or the payout wallet needs
   both wallets' votes for the same address, or one wallet's vote and 48 hours in which the other
   wallet can object. Each wallet can only change its own vote. Every vote emits an event, and
@@ -45,11 +51,15 @@ vulnerability**. Please don't open a public issue for anything that could put co
   sold of (its link stays used, so its metadata can never come back with lower floors), or close
   an edition: either destroys the copies the collection still holds, and takes nothing from a
   collector;
+- accept an offer for a copy the collection holds (never below its floor, the money going to the
+  payout wallet), decline offers (their tez goes back to their makers), and record an artwork's
+  royalty for offers, once: a thief could record a lower one for an artwork that has none yet;
 - vote for a new admin, guardian, minter or payout wallet, which is ready after 48 hours unless
   the guardian objects. Even a sale contract added that way can't sell a copy for less than its
   floor, and the payment still goes to the payout wallet.
 
-**The guardian wallet alone** can vote or object, pause all sales and remove a minter.
+**The guardian wallet alone** can vote or object, pause all sales and offers, remove a minter,
+and pass on tokens the payout contract holds (to the payout wallet only).
 
 **Neither can** take a copy, sold or held, lower a floor, sell a copy for less than its floor,
 raise a cap,
@@ -157,6 +167,18 @@ wallet with both, then accept with the new one.
 - **Marketplaces show only the fixed token metadata.** It says that commercial rights, when
   bought, are recorded on-chain; the mark itself is read from the contract
   (`has_commercial_rights`, or the `edition` view), which is what hussain.art shows.
+
+- **The admin can decline any offer, a collector's copy's included.** Declining only sends the
+  offer's tez back to its maker, who can make it again.
+- **An expired offer's tez stays in the offers contract until someone returns it.** Anyone can,
+  at once and for free beyond the network fee; hussain.art shows its maker "Get your tez back".
+- **An artwork's royalty for offers is recorded once and never changes**, like its metadata. A
+  wrong figure can't be corrected; hussain.art records it in the same approval as the
+  registration, from the same field as the metadata.
+- **A SmartPy helper that sends tez must be called on its own line.** In the first build of the
+  offers contract, `sp.emit(self.close_(offer_id), …)` compiled and ran, but the refund inside
+  `close_` never went out: the simulator showed the offer removed and the tez still in the
+  contract. Called as a statement, it does. `test_offers` checks every refund reaches its wallet.
 
 ## Review record
 
@@ -293,3 +315,16 @@ Opus also traced the compiled code: `buy`'s three operations run as hand-over, p
 `record`'s type and the `edition` view match the sale's exactly; nothing ever credits the collection;
 `burn_held_` is a lambda using `SELF_ADDRESS`, which Michelson allows there; supply always equals the
 sum of balances.
+
+### Round 7: the offers contract and the payout contract's token forwarding, not reviewed yet
+
+`offers.py` and `forward_fa12` / `forward_fa2` have been tested, not reviewed by another model. The
+round runs before anything goes to mainnet, with the brief in
+[tezos/review/PROMPT.md](tezos/review/PROMPT.md); until then the offers contract is on Shadownet
+only, holding test tez.
+
+Before it: each safeguard broken on purpose, 36 ways. 8 got past the first tests, all in the offers
+contract: the seven checks in `record`, and `return_expired` refusing tez. `test_offers_record` was
+written for `record` (a stand-in collection that reports a purchase with one detail changed: the
+buyer, token, recipient, quantity, commercial rights, price, or tez attached) and `test_offers`
+gained the other; every one of the 36 is now caught.

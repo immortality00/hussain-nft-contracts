@@ -5,7 +5,7 @@ recorded in [SECURITY.md](../../SECURITY.md).
 
 ## What you are reviewing
 
-Three Tezos contracts, written in SmartPy 0.25.2 (Ushuaia protocol). They sell a photographer's
+Four Tezos contracts, written in SmartPy 0.25.2 (Ushuaia protocol). They sell a photographer's
 artworks directly to collectors.
 
 - `contracts/collection.py`: the permanent FA2 token contract, one token id per artwork with N
@@ -28,7 +28,20 @@ artworks directly to collectors.
   limit per wallet. `mint` is gone. `retire` (only while nothing has sold) and the new `close`
   destroy the held copies. The edition record gained `sold` and `closed`. The collection emits
   `bought` for every purchase, whichever sale contract is named. `add_commercial_rights`
-  now also refuses the collection itself as holder. The payout contract is unchanged (deployed v2).
+  now also refuses the collection itself as holder.
+- **Offers** (`contracts/offers.py`, new in this version, not reviewed yet). A replaceable minter
+  beside the sale. A wallet offers tez for one copy of an artwork, listed or not, at least its
+  floor, for at most 31 days; the tez waits in this contract. The admin accepts for a copy the
+  collection holds (`accept_held`: this contract calls the collection's `buy` naming itself as
+  `seller`, and its `record` accepts only that purchase, through `accepting`). A holder accepts for
+  their own copy (`accept`: the collection's `transfer`, with this contract as their operator, then
+  the recorded royalty to the payout contract and the rest to the holder). The maker withdraws at
+  any time, the admin declines, anyone returns an expired one. Payments out go through a private
+  helper called as a statement: SmartPy 0.25.2 drops its operations when it is called inside an
+  expression.
+- **The payout contract gained `forward_fa12` and `forward_fa2`** (new in this version): either
+  wallet sends the tokens the contract holds on to the payout wallet, and only there. Everything
+  else in it is as deployed since v2.
 - **A limit per wallet** (since Round 5): each listing on the sale contract sets `max_per_wallet`.
   `record` counts every copy the buyer (the direct caller of the collection's `buy`, `sender`
   there) has bought of the artwork, over all its purchases, in the `bought` big map, and refuses a
@@ -40,7 +53,7 @@ artworks directly to collectors.
   (`record`) or later for whoever holds it (`buy_commercial_rights`), at a commercial price the
   admin sets or removes.
 - `contracts/control.py`: the admin and guardian wallets and the one rule for every change of
-  admin, guardian, minter or payout wallet. Used by all three contracts.
+  admin, guardian, minter or payout wallet. Used by all four contracts.
 - `contracts/minters.py`: the collection's minter list: the sale contracts a purchase can name.
 - `contracts/payout.py`: the permanent contract that receives every sale and royalty and passes
   it on to the payout wallet.
@@ -68,7 +81,8 @@ artworks directly to collectors.
    sale contract, for less than its artwork's floor: the collection checks it and sends the
    payment on to the payout contract, which sends it to the payout wallet, in the same operation.
    Any refusal by the sale contract's `record` undoes the whole purchase, the hand-over and any
-   copy created included. Only the collection can call `record`. No contract ever holds tez.
+   copy created included. Only the collection can call `record`. No contract ever holds tez but the
+   offers contract, which holds exactly its open offers.
 5. A change of admin, guardian, minter or payout wallet happens only when both wallets voted for
    the same address, or when one wallet voted for it 48 hours ago and the other wallet has no vote
    that counts. Each wallet can only change its own vote. A change both wallets voted for uses up
@@ -96,6 +110,13 @@ artworks directly to collectors.
     receives changes no count, and changing a listing, or removing it and listing again, keeps
     the counts. (A person with several wallets, or calling through contracts, is not stopped:
     each address has its own count. That is accepted.)
+12. An offer's tez leaves the offers contract only once, and only: back to its maker (withdrawn by
+    the maker, declined by the admin, or returned by anyone once expired); into the collection's
+    `buy` for one copy that goes to its maker (the admin's `accept_held`); or as a holder's sale
+    (`accept`), the artwork's recorded royalty to the payout contract and the rest to the holder,
+    for one copy moved from that holder to the maker in the same operation. Nothing can stop an
+    offer going back to its maker, a pause included. `record` succeeds only inside `accept_held`,
+    for exactly that offer. A royalty is recorded once per artwork, by the admin, at most 25%.
 
 ## Checklist
 
@@ -117,6 +138,10 @@ docs.tezos.com/developing/security. Also look for:
 - anything in SmartPy 0.25's compilation that differs from what the source suggests;
 - the `bought` big map: its key layout, who pays for its growth, and any path to a purchase that
   skips or undercounts it (the commercial path included);
+- the offers contract: any purchase through `record` that isn't its own, any path that pays an
+  offer twice, leaves `accepting` set, or keeps tez that belongs to no open offer; the operator a
+  holder adds for `accept`; what a hostile token contract can do through `forward_fa12` and
+  `forward_fa2`;
 - a `seller` in `minters` that is a wallet, a contract without `record`, or a sale contract made for
   another collection.
 

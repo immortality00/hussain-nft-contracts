@@ -16,7 +16,7 @@ own token metadata (`rights`, `rightsUri`).
 
 ## Tezos
 
-Three contracts, written in [SmartPy](https://smartpy.tezos.com) 0.25.2 on SmartPy's FA2 library.
+Four contracts, written in [SmartPy](https://smartpy.tezos.com) 0.25.2 on SmartPy's FA2 library.
 
 **Two wallets control every contract: an admin and a guardian** (`contracts/control.py`). The admin
 does the daily work. The guardian is a second wallet on another device. It can only vote on
@@ -83,7 +83,10 @@ and N copies of it make an edition.
 collection) and is the royalty address in every artwork's metadata. It passes each payment
 straight on to the payout wallet in the same operation and never holds tez, so changing the
 payout wallet here moves sales and the royalties of every artwork ever registered. Nothing in
-it refuses a payment.
+it refuses a payment. A royalty can also arrive as a token, in the currency of the sale (objkt's
+auctions and many of its offers are in oXTZ, an FA1.2 token): either wallet sends what it holds of
+any FA1.2 or FA2 token on to the payout wallet (`forward_fa12`, `forward_fa2`), and only there.
+This is in the source from v5; Shadownet's payout contract is v2's, without it.
 
 **Sale** (`contracts/sale.py`) is a replaceable set of fixed-price listings: an auction contract
 can be added beside it later without touching any token.
@@ -105,14 +108,37 @@ can be added beside it later without touching any token.
   removing the copy's own listing, or closing its edition, doesn't stop the rights.
 - Either wallet can pause all sales; only the admin can resume them.
 
+**Offers** (`contracts/offers.py`) is a replaceable sale contract beside the sale, voted in as a
+minter the same way. A collector offers a price for one copy of an artwork, listed or not, and the
+tez waits in this contract until the offer ends.
+- An offer is made by a wallet (never a contract, so its tez can always go back to it), for at
+  least the artwork's floor, and lasts at most 31 days.
+- **The admin accepts** for a copy the collection still holds, or an open edition still creating
+  them (`accept_held`): this contract buys the copy from the collection for exactly the offer,
+  naming itself, so the collection checks the floor, hands the copy to the offer's maker and pays
+  the payout contract, as with any purchase. Its `record` accepts only that purchase.
+- **Whoever holds a copy accepts** for their own (`accept`): the copy goes to the maker through the
+  collection's transfer (the holder's wallet makes this contract its operator for that token and
+  removes it again in the same operation), the artwork's royalty goes to the payout contract and
+  the rest to the holder. The royalty is recorded once per artwork by the admin (`set_royalty`, at
+  most 25%, the figure in its metadata) and never changes; the person making the offer never
+  chooses it, and an artwork with none recorded can't be accepted by a holder.
+- Its maker withdraws it at any time (`withdraw`), the admin declines it (`decline`), or anyone
+  returns it to its maker once it has expired (`return_expired`): the tez goes back to the maker.
+- Either wallet can pause new offers and every acceptance; only the admin resumes them.
+  Withdrawing, declining and returning work while paused, so an offer's tez can always go home.
+- Its tez leaves only to the maker, into the collection's `buy`, or as a holder's sale (royalty to
+  the payout contract, the rest to the holder). There is no withdrawal and no upgrade.
+
 **What no entry point can do:** change or remove an artwork's metadata or the contract
 metadata, lower a floor, sell a copy for less than its floor, raise an edition cap or extend an
 end time, move a copy the collection holds except to a buyer through `buy`, add the commercial
 rights mark for a wallet that doesn't hold the copy, for less than its floor or to an edition,
 clear the mark, move, freeze or burn anyone else's tokens, redirect a payment, or withdraw tez.
 Only the collection's `buy` and `add_commercial_rights` and the sale's `buy_commercial_rights`
-(each passes the payment straight on) and the payout contract's `default` take tez; every other
-entry point refuses it. `tests/test_interface.py` pins each contract's exact list of entry points
+(each passes the payment straight on), the payout contract's `default`, and the offers contract's
+`offer` (which holds it until the offer ends) take tez; every other entry point refuses it. The
+offers contract is the only one that holds tez: exactly its open offers. `tests/test_interface.py` pins each contract's exact list of entry points
 and views.
 
 ### Run
@@ -131,6 +157,7 @@ To deploy, in this order (each needs the addresses of the ones before):
 tezos/.venv/bin/python tezos/deploy/build.py payout --network shadownet --admin tz1… --guardian tz1… --wallet tz1…
 tezos/.venv/bin/python tezos/deploy/build.py collection --network shadownet --admin tz1… --guardian tz1… --payout KT1…
 tezos/.venv/bin/python tezos/deploy/build.py sale --network shadownet --admin tz1… --guardian tz1… --collection KT1…
+tezos/.venv/bin/python tezos/deploy/build.py offers --network shadownet --admin tz1… --guardian tz1… --collection KT1… --payout KT1…
 tezos/.venv/bin/python tezos/deploy/check.py --network shadownet tezos/deployments/shadownet-v2/collection
 ```
 1. `build.py` writes the exact code and starting storage to `tezos/deployments/<network>-<version>/`.
@@ -142,8 +169,9 @@ tezos/.venv/bin/python tezos/deploy/check.py --network shadownet tezos/deploymen
    Michelson, so the deployed code would not match the build. A large contract freezes the page
    for a few minutes while it is sent to the wallet.
 4. Run `verify.py` on the new address before using it.
-5. Add the sale contract as a minter: both wallets vote for it (`propose_minter`), and it is
-   added on the second vote. Collectors can't buy until it is. Anyone can name any minter in a
+5. Add the sale contract and the offers contract as minters: both wallets vote for each
+   (`propose_minter`), and each is added on its second vote. Until then collectors can't buy (the
+   sale), and an offer can't be accepted for a copy the collection holds (offers). Anyone can name any minter in a
    purchase, so a new minter that makes purchases itself (an auction settling, a claim) must check
    in its `record` that the purchase is its own.
 6. **Replacing a sale contract: remove the old one as a minter** (`remove_minter`, either wallet,
@@ -161,12 +189,13 @@ tezos/.venv/bin/python tezos/deploy/verify.py --network shadownet \
   --address KT1… --compiled tezos/deployments/shadownet-v2/collection.json
 ```
 
-| Network | Tag | Date | SmartPy | Payout | Collection | Sale |
-|---|---|---|---|---|---|---|
-| Shadownet | `tezos-shadownet-v1` | 2026-11-06/07 | 0.25.1 | `KT1BQMafNM1H67Tf4m7EtrAjsr1d3PvH9v3F` | `KT1CuxLwWSWuHysExf2GYJ3272xg7VnhoZdY` | `KT1R5nwPWnZivkF9W1qE1eEhfN7tgWrGNsdm` |
-| Shadownet | `tezos-shadownet-v2` | 2026-11-15 | 0.25.2 | `KT1MMHoyb2hmQet7FcSJ9UvMqDtXf8PEuyPT` | `KT19Dsj3JFbFcAujxgmLSiTuT2TxH7WHqyJx` | `KT1FJAwejtFW4z8V81LBCkuMBDuBRdJU3b73` |
-| Shadownet | `tezos-shadownet-v3` | 2026-12-12 | 0.25.2 | v2's | v2's | `KT1BiUWBX5X6ZnhxMZeg5U21B5Z2ehb3Brgd` |
-| Shadownet | `tezos-shadownet-v4` | 2026-12-15 | 0.25.2 | v2's | `KT1G7ND8UzBnK1Wiz19p2EJjnxQZEWQaUTbq` | `KT1EKqvJjAznCVBwkpbFKuTHxqCKeWQb5vwU` |
+| Network | Tag | Date | SmartPy | Payout | Collection | Sale | Offers |
+|---|---|---|---|---|---|---|---|
+| Shadownet | `tezos-shadownet-v1` | 2026-11-06/07 | 0.25.1 | `KT1BQMafNM1H67Tf4m7EtrAjsr1d3PvH9v3F` | `KT1CuxLwWSWuHysExf2GYJ3272xg7VnhoZdY` | `KT1R5nwPWnZivkF9W1qE1eEhfN7tgWrGNsdm` | none |
+| Shadownet | `tezos-shadownet-v2` | 2026-11-15 | 0.25.2 | `KT1MMHoyb2hmQet7FcSJ9UvMqDtXf8PEuyPT` | `KT19Dsj3JFbFcAujxgmLSiTuT2TxH7WHqyJx` | `KT1FJAwejtFW4z8V81LBCkuMBDuBRdJU3b73` | none |
+| Shadownet | `tezos-shadownet-v3` | 2026-12-12 | 0.25.2 | v2's | v2's | `KT1BiUWBX5X6ZnhxMZeg5U21B5Z2ehb3Brgd` | none |
+| Shadownet | `tezos-shadownet-v4` | 2026-12-15 | 0.25.2 | v2's | `KT1G7ND8UzBnK1Wiz19p2EJjnxQZEWQaUTbq` | `KT1EKqvJjAznCVBwkpbFKuTHxqCKeWQb5vwU` | none |
+| Shadownet | `tezos-shadownet-v5` | 2026-12-23 | 0.25.2 | v2's | v4's | v4's | `KT1THtX6ePLrr7HzmsMFNG1H7cHNxAzGfKeW` |
 
 v1 has no commercial rights and accepts copies sent to an address carrying an entrypoint; v2
 replaces it. v3 is a new sale contract only, with the limit per wallet: the payout contract and
@@ -175,6 +204,9 @@ v4 is a new collection and its sale contract: registering an artwork creates its
 the collection (the edition's cap, or one copy of an open edition), so it shows on marketplaces and
 in wallets at once, and collectors buy from the collection itself, which hands the copies over.
 The payout contract is v2's.
+v5 adds the offers contract beside v4's collection and sale: collectors make offers on any artwork,
+listed or not. The payout contract stays v2's, so on Shadownet a royalty paid in tokens can't be
+forwarded; the source's payout contract can.
 
 **Shadownet test, 2026-11-07.** `verify.py` matches all three contracts. A 1/1, an edition of 10
 and an open edition were registered. A listing below the floor and purchases at the wrong amount
@@ -223,6 +255,27 @@ of 10). A holder burned a copy. Closing the edition of 5 after 2 sales destroyed
 (`closed`, burned 3); closing the open edition whose held copy had sold destroyed none. No contract
 kept any tez.
 
+**Shadownet test of v5, 2026-12-24.** `verify.py` matches the offers contract, with exactly its
+starting storage, and both wallets voted it in as a minter. An edition of 2 was registered with its
+royalty for offers in the same approval, and never listed. A collector offered 3 tez on it for 7
+days, 4 tez, and 3 tez for one day, and withdrew the 4 tez, which came back whole. The admin
+accepted the first: a held copy went to its maker, and the 3 tez to the payout contract, which
+passed it on. On v4's 1/1, by then in the admin wallet, the collector offered 5 tez; its holder
+accepted, in one approval of three calls that made the offers contract an operator and removed it
+again: 4.5 tez to the holder, the 10% royalty, 0.5 tez, to the payout contract, and the copy with
+its commercial rights to the offer's maker. After every step the offers contract held exactly its
+open offers, no other contract kept any tez, and at the end it was an operator of no copy. The
+one-day offer stays, to test its return once it expires.
+
+| On v5 | Fee (tez) | Storage (tez) |
+|---|---|---|
+| Record an artwork's royalty, on its own | 0.0066 | 0.017 |
+| Register an artwork and record its royalty, in one group | 0.0054 | 0.118 |
+| Make an offer | 0.0051 | 0.0275, or none in the place of an offer that has ended |
+| Withdraw an offer | 0.0007 | none |
+| Accept an offer for a held copy | 0.0023 | 0.017 when its maker holds no copy yet |
+| Accept an offer for one's own copy | 0.0019 | 0.017 when its maker holds no copy yet |
+
 | On v4 | Fee (tez) | Storage (tez) |
 |---|---|---|
 | Register an artwork (its copies held by the collection) | 0.0006 | 0.096–0.113 |
@@ -245,7 +298,7 @@ kept any tez.
 | Send a copy to a new holder | 0.0006 | 0.017 |
 
 Deploying all three cost about 13.4 tez (the collection 7.97), paid once. The v3 sale cost 3.36
-tez. The v4 collection cost 7.66 tez and its sale 3.16 tez.
+tez. The v4 collection cost 7.66 tez and its sale 3.16 tez. The offers contract cost 3.70 tez.
 
 ### Security
 
