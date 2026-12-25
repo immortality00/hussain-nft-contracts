@@ -88,7 +88,7 @@ payout wallet here moves sales and the royalties of every artwork ever registere
 it refuses a payment. A royalty can also arrive as a token, in the currency of the sale (objkt's
 auctions and many of its offers are in oXTZ, an FA1.2 token): either wallet sends what it holds of
 any FA1.2 or FA2 token on to the payout wallet (`forward_fa12`, `forward_fa2`), and only there.
-This is in the source from v5; Shadownet's payout contract is v2's, without it.
+Shadownet's payout contract has this since v6.
 
 **Sale** (`contracts/sale.py`) is a replaceable set of fixed-price listings: an auction contract
 can be added beside it later without touching any token.
@@ -219,6 +219,7 @@ tezos/.venv/bin/python tezos/deploy/verify.py --network shadownet \
 | Shadownet | `tezos-shadownet-v3` | 2026-12-12 | 0.25.2 | v2's | v2's | `KT1BiUWBX5X6ZnhxMZeg5U21B5Z2ehb3Brgd` | none |
 | Shadownet | `tezos-shadownet-v4` | 2026-12-15 | 0.25.2 | v2's | `KT1G7ND8UzBnK1Wiz19p2EJjnxQZEWQaUTbq` | `KT1EKqvJjAznCVBwkpbFKuTHxqCKeWQb5vwU` | none |
 | Shadownet | `tezos-shadownet-v5` | 2026-12-23 | 0.25.2 | v2's | v4's | v4's | `KT1THtX6ePLrr7HzmsMFNG1H7cHNxAzGfKeW` |
+| Shadownet | `tezos-shadownet-v6` | 2026-12-25 | 0.25.3 | `KT1XoSkVVZVZFrrkCHNMDghGSeaRf6ar33Hn` | `KT1EHQxNvX3x6AZFswgsdKrBUdcQZFgTSdFs` | `KT1HjKRSG1RHakNzZctea8GCmB3m6LxHqKnX` | `KT1KvahtJiMQ4rYiex9n8tcLfVurdMVKPR44` |
 
 v1 has no commercial rights and accepts copies sent to an address carrying an entrypoint; v2
 replaces it. v3 is a new sale contract only, with the limit per wallet: the payout contract and
@@ -228,8 +229,11 @@ the collection (the edition's cap, or one copy of an open edition), so it shows 
 in wallets at once, and collectors buy from the collection itself, which hands the copies over.
 The payout contract is v2's.
 v5 adds the offers contract beside v4's collection and sale: collectors make offers on any artwork,
-listed or not. The payout contract stays v2's, so on Shadownet a royalty paid in tokens can't be
-forwarded; the source's payout contract can.
+listed or not. The payout contract stays v2's, so v5 can't pass on a royalty paid in tokens.
+v6 is the final code, all four contracts deployed anew, and mainnet gets the same code: the payout
+contract passes on royalties paid in tokens, registering refuses a metadata link that leads to no
+file, only a wallet calling directly can make an offer, and each contract carries its permanent
+name, statement and logo.
 
 **Shadownet test, 2026-11-07.** `verify.py` matches all three contracts. A 1/1, an edition of 10
 and an open edition were registered. A listing below the floor and purchases at the wrong amount
@@ -286,16 +290,17 @@ accepted the first: a held copy went to its maker, and the 3 tez to the payout c
 passed it on. On v4's 1/1, by then in the admin wallet, the collector offered 5 tez; its holder
 accepted, in one approval of three calls that made the offers contract an operator and removed it
 again: 4.5 tez to the holder, the 10% royalty, 0.5 tez, to the payout contract, and the copy with
-its commercial rights to the offer's maker. After every step the offers contract held exactly its
-open offers, no other contract kept any tez, and at the end it was an operator of no copy. The
-one-day offer stays, to test its return once it expires.
+its commercial rights to the offer's maker. The one-day offer expired, and on 2026-12-25 its maker
+took the 3 tez back whole through hussain.art (`return_expired`). After every step the offers
+contract held exactly its open offers, and at the end nothing. No other contract kept any tez, and
+no copy was left with the offers contract as its operator.
 
 | On v5 | Fee (tez) | Storage (tez) |
 |---|---|---|
 | Record an artwork's royalty, on its own | 0.0066 | 0.017 |
 | Register an artwork and record its royalty, in one group | 0.0054 | 0.118 |
 | Make an offer | 0.0051 | 0.0275, or none in the place of an offer that has ended |
-| Withdraw an offer | 0.0007 | none |
+| Withdraw an offer, or take it back once it has expired | 0.0007 | none |
 | Accept an offer for a held copy | 0.0023 | 0.017 when its maker holds no copy yet |
 | Accept an offer for one's own copy | 0.0019 | 0.017 when its maker holds no copy yet |
 
