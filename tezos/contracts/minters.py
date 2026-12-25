@@ -11,7 +11,9 @@ immediate and either wallet can do it. Every step emits an event.
 Anyone can name any minter in a purchase, so a minter's `record` is the only
 check between a purchase and the floors: a minter that makes purchases itself
 (an auction settling, a claim) must check in `record` that the purchase is its
-own (`purchase.buyer == sp.self_address`), or anyone could buy through it.
+own (`purchase.buyer == sp.self_address`), or anyone could buy through it. And
+no minter may trust a list of balances because the collection sent it: anyone
+can have FA2's `balance_of` send its answer to any entry point that takes one.
 """
 
 import smartpy as sp

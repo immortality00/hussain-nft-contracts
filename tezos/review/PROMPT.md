@@ -5,31 +5,43 @@ recorded in [SECURITY.md](../../SECURITY.md).
 
 ## What you are reviewing
 
-Four Tezos contracts, written in SmartPy 0.25.2 (Ushuaia protocol). They sell a photographer's
-artworks directly to collectors.
+Four Tezos contracts, written in SmartPy 0.25.3 (Ushuaia protocol). They sell a photographer's
+artworks directly to collectors, for real money.
+
+**This is the last review before mainnet, on the whole code.** The collection and the payout
+contract are permanent: once deployed, nobody can change them, so a mistake in `collection.py`,
+`payout.py`, `control.py`, `minters.py`, `fa2_no_tez.py` or `types.py` can never be fixed. The sale
+and offers contracts can be replaced. Everything runs on Shadownet first.
+
+**Read every file in `contracts/` from its first line to its last**, then the tests and `deploy/`.
+Start your answer with a table: each file you opened, its number of lines, and whether you read all
+of it. If you could not open or finish a file, say which, before anything else.
+
+Earlier rounds are in SECURITY.md, with what was fixed and what was kept on purpose and why. No
+need to report those again, unless you think a reason given there is wrong: then say why.
 
 - `contracts/collection.py`: the permanent FA2 token contract, one token id per artwork with N
-  copies per edition, a floor price per artwork, unique metadata links and a history log. It uses
-  SmartPy's FA2 library (`main.Fungible`; its optional `get_balance_of` view is left out, so the
-  contract fits in one operation). `contracts/fa2_no_tez.py`
-  holds the library's transfer, update_operators, balance_of and burn entry points, each with an
-  added tez refusal; burn is owner-only.
-- **Copies held from registration, and buying from the collection** (new in this version, Round
-  6). Before it, an artwork was registered with no copy and every copy was minted at purchase by
-  the sale contract's internal call, so a registered artwork showed nowhere until it sold, and
-  objkt never recorded a copy minted that way (measured on mainnet: objkt records no internal mint
+  copies per edition, a floor price per artwork, unique metadata links and a history log. It
+  uses SmartPy's FA2 library (`main.Fungible`; its optional `get_balance_of` view is left out,
+  so the contract fits in one operation). `contracts/fa2_no_tez.py` holds the library's
+  transfer, update_operators, balance_of and burn entry points, each with an added tez refusal;
+  burn is owner-only.
+- **Copies held from registration, and buying from the collection** (since Round 6). Before it,
+  an artwork was registered with no copy and every copy was minted at purchase by the sale
+  contract's internal call, so a registered artwork showed nowhere until it sold, and objkt
+  never recorded a copy minted that way (measured on mainnet: objkt records no internal mint
   into an existing token since 2024-02-20). Now `register` creates the copies, held by the
   collection's own address (`ledger[(collection, token_id)]`): a 1/1's copy, a limited edition's
-  cap, an open edition's one. A collector calls the collection's `buy(seller, token_id, quantity,
-  recipient, commercial)`: `seller` must be in `minters`; it hands held copies over with an
-  internal call to its own FA2 `transfer`, creates copies only for an open edition once its held
-  copy is gone, checks the payment against the floors, sends it to the payout contract, then calls
-  `seller.record(purchase)`, where the sale contract checks its listing, the exact amount and the
-  limit per wallet. `mint` is gone. `retire` (only while nothing has sold) and the new `close`
-  destroy the held copies. The edition record gained `sold` and `closed`. The collection emits
-  `bought` for every purchase, whichever sale contract is named. `add_commercial_rights`
-  now also refuses the collection itself as holder.
-- **Offers** (`contracts/offers.py`, new in this version, not reviewed yet). A replaceable minter
+  cap, an open edition's one. A collector calls the collection's `buy(seller, token_id,
+  quantity, recipient, commercial)`: `seller` must be in `minters`; it hands held copies over
+  with an internal call to its own FA2 `transfer`, creates copies only for an open edition once
+  its held copy is gone, checks the payment against the floors, sends it to the payout contract,
+  then calls `seller.record(purchase)`, where the sale contract checks its listing, the exact
+  amount and the limit per wallet. `mint` is gone. `retire` (only while nothing has sold) and
+  the new `close` destroy the held copies. The edition record gained `sold` and `closed`. The
+  collection emits `bought` for every purchase, whichever sale contract is named.
+  `add_commercial_rights` now also refuses the collection itself as holder.
+- **Offers** (`contracts/offers.py`, new in Round 7). A replaceable minter
   beside the sale. A wallet offers tez for one copy of an artwork, listed or not, at least its
   floor, for at most 31 days; the tez waits in this contract. The admin accepts for a copy the
   collection holds (`accept_held`: this contract calls the collection's `buy` naming itself as
@@ -37,9 +49,12 @@ artworks directly to collectors.
   their own copy (`accept`: the collection's `transfer`, with this contract as their operator, then
   the recorded royalty to the payout contract and the rest to the holder). The maker withdraws at
   any time, the admin declines, anyone returns an expired one. Payments out go through a private
-  helper called as a statement: SmartPy 0.25.2 drops its operations when it is called inside an
-  expression.
-- **The payout contract gained `forward_fa12` and `forward_fa2`** (new in this version): either
+  helper called as a statement: SmartPy 0.25 drops its operations when it is called inside an
+  expression. Only a wallet calling directly can make an offer: `offer` checks `sender == source`,
+  which refuses any contract in between and gives the source no right. (`IS_IMPLICIT_ACCOUNT` would
+  also refuse the `tza` wallets that protocol Vienna adds, expected in February 2027. On its test
+  network a `tza` wallet calling directly has sender = source, and can always be paid.)
+- **The payout contract gained `forward_fa12` and `forward_fa2`** (new in Round 7): either
   wallet sends the tokens the contract holds on to the payout wallet, and only there. Everything
   else in it is as deployed since v2.
 - **A limit per wallet** (since Round 5): each listing on the sale contract sets `max_per_wallet`.
@@ -59,7 +74,13 @@ artworks directly to collectors.
   it on to the payout wallet.
 - `contracts/sale.py`: the replaceable fixed-price listings, with `record`.
 - `contracts/types.py`: shared types.
+- `deploy/build.py` and `deploy/metadata.py` write the code and the starting storage to deploy,
+  with each contract's own TZIP-16 metadata (name, description, logo), fixed at deployment too.
+  `deploy/check.py` has a node typecheck them and measures the size, `deploy/verify.py` compares a
+  deployed contract with the source, and the payout and collection contracts it names with theirs.
 - The tests are in `tests/`; `run_tests.py` runs them all.
+- `smartpy/fa2_lib.py`, when this comes as a folder or ZIP, is SmartPy's own FA2 library, for
+  reference: the collection builds on its `main.Fungible`.
 
 ## What must hold
 
@@ -90,7 +111,7 @@ artworks directly to collectors.
    completing an admin or guardian change voids every older vote and open approval. The guardian can never register, list, price, resume
    sales or touch a token.
 6. Rights follow `sender`, never `source`: a contract called by a wallet never acts with its
-   rights.
+   rights. (`offer` reads `source` only to refuse a contract in between.)
 7. One stolen wallet can't take sold tokens, sell below a floor, or redirect money; the other
    wallet can block anything it starts; and it can't stop or redirect a change both wallets
    voted for.
@@ -143,7 +164,11 @@ docs.tezos.com/developing/security. Also look for:
   holder adds for `accept`; what a hostile token contract can do through `forward_fa12` and
   `forward_fa2`;
 - a `seller` in `minters` that is a wallet, a contract without `record`, or a sale contract made for
-  another collection.
+  another collection;
+- what a later protocol could change under the two permanent contracts: new address types (the
+  collection refuses a recipient whose packed address isn't 28 bytes, which `tza` addresses are),
+  gas and storage prices, or an instruction whose meaning changes;
+- the starting storage `deploy/` builds: a wrong or missing field there is as permanent as the code.
 
 ## What to send back
 

@@ -9,7 +9,7 @@ import json
 
 import smartpy as sp
 
-SMARTPY_VERSION = "0.25.2"
+SMARTPY_VERSION = "0.25.3"
 REPO = "https://github.com/immortality00/hussain-nft-contracts"
 
 # Hussain's statement (2026-11-29): the first words anyone reading these contracts sees, on an explorer or in
@@ -22,6 +22,10 @@ STATEMENT = (
     "and failing, the evolution and the soul of the creator."
 )
 
+# The logo marketplaces show for the collection: deploy/logo.png, pinned on IPFS. The link is the file's own raw
+# CIDv1, so it can only ever mean these exact bytes (tests/test_metadata.py works it out again from the file).
+LOGO = "ipfs://bafkreicnbwhvv72hdvlf4gye2uvhmrzz6eacsavhban6px6lox3hozwpge"
+
 
 def utf8(text):
     """UTF-8 bytes of `text`, as SmartPy bytes."""
@@ -32,8 +36,9 @@ def _common(name, description, interfaces):
     return {
         "name": name,
         "description": STATEMENT + " " + description,
-        "version": "5.0.0",
+        "version": "1.0.0",
         "homepage": "https://hussain.art",
+        "imageUri": LOGO,
         "authors": ["Hussain Marzooq <https://hussain.art>"],
         "license": {"name": "MIT"},
         "interfaces": interfaces,
@@ -56,7 +61,11 @@ def plain_metadata(name, description):
     return _common(name, description, ["TZIP-016"])
 
 
+def exact_text(content):
+    """The very text stored on-chain (tests/test_metadata.py pins every mainnet one)."""
+    return json.dumps(content, ensure_ascii=False, separators=(",", ":"))
+
+
 def on_chain(content):
     """The metadata big map holding `content` itself (TZIP-16 tezos-storage)."""
-    text = json.dumps(content, ensure_ascii=False, separators=(",", ":"))
-    return sp.big_map({"": utf8("tezos-storage:content"), "content": utf8(text)})
+    return sp.big_map({"": utf8("tezos-storage:content"), "content": utf8(exact_text(content))})

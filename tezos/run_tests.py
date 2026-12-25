@@ -26,7 +26,7 @@ def shared_scenarios(paths):
     owners = {}
     for path in paths:
         with open(path) as handle:
-            for name in re.findall(r'test_scenario\("([^"]+)"', handle.read()):
+            for name in re.findall(r'(?:test_scenario|every_step)\("([^"]+)"', handle.read()):
                 owners.setdefault(name, []).append(os.path.basename(path))
     return {name: files for name, files in owners.items() if len(files) > 1}
 

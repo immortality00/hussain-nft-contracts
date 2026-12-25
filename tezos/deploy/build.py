@@ -1,17 +1,19 @@
 """Write the exact code and starting storage to deploy, for one network.
 
-Deploy in this order (each needs the addresses of the ones before):
+Deploy in this order (each needs the addresses of the ones before), with the
+same --version for all four:
 
-    tezos/.venv/bin/python tezos/deploy/build.py payout --network shadownet \\
+    tezos/.venv/bin/python tezos/deploy/build.py payout --network shadownet --version v6 \\
         --admin tz1... --guardian tz1... --wallet tz1...
-    tezos/.venv/bin/python tezos/deploy/build.py collection --network shadownet \\
+    tezos/.venv/bin/python tezos/deploy/build.py collection --network shadownet --version v6 \\
         --admin tz1... --guardian tz1... --payout KT1...
-    tezos/.venv/bin/python tezos/deploy/build.py sale --network shadownet \\
+    tezos/.venv/bin/python tezos/deploy/build.py sale --network shadownet --version v6 \\
         --admin tz1... --guardian tz1... --collection KT1...
-    tezos/.venv/bin/python tezos/deploy/build.py offers --network shadownet \\
+    tezos/.venv/bin/python tezos/deploy/build.py offers --network shadownet --version v6 \\
         --admin tz1... --guardian tz1... --collection KT1... --payout KT1...
 
---wallet is the payout wallet; --payout is the payout contract.
+--wallet is the payout wallet; --payout is the payout contract. An address with
+a wrong letter is refused. Then check.py and verify.py, before and after signing.
 Writes tezos/deployments/<network>-<version>/<name>.json and
 <name>.storage.json, plus .tz copies to read. Deploy the two .json files on
 smartpy.io/origination with its JSON input and sign with the admin wallet.
@@ -39,16 +41,20 @@ from contracts.collection import collection  # noqa: E402
 from contracts.offers import offers  # noqa: E402
 from contracts.payout import payout  # noqa: E402
 from contracts.sale import sale  # noqa: E402
+from deploy.addresses import is_address  # noqa: E402
 from deploy.metadata import collection_metadata, on_chain, plain_metadata  # noqa: E402
 from deploy.michelson import script_text, value_text  # noqa: E402
 
 NAMES = {
+    "mainnet": (
+        "Hussain.Art",
+        "Artworks by Hussain Marzooq, sold directly from his own contracts on hussain.art.",
+    ),
     "shadownet": (
         "Hussain.Art (Shadownet test)",
         "Test deployment of Hussain Marzooq's collection contracts.",
     ),
 }
-
 
 NEEDS = {"payout": ["wallet"], "collection": ["payout"], "sale": ["collection"],
          "offers": ["collection", "payout"]}
@@ -73,46 +79,45 @@ def arguments():
              "collection": CONTRACT, "payout": CONTRACT}
     for name, prefixes in kinds.items():
         value = getattr(args, name)
-        if value and not value.startswith(prefixes):
-            parser.error("--%s must start with %s" % (name, " or ".join(prefixes)))
+        if value and not is_address(value, prefixes):
+            parser.error("--%s is not a %s address: check every letter of it"
+                         % (name, ", ".join(prefixes)))
     if args.admin == args.guardian:
         parser.error("the admin and the guardian must be two different wallets")
     return args
 
 
+LINES = {
+    "payout": "Passes every sale and royalty on to the payout wallet.",
+    "sale": "Fixed-price sales of the collection, with a limit per wallet on each artwork.",
+    "offers": "Offers on the collection's artworks, listed or not: the tez waits here until the "
+              "offer is accepted, declined, withdrawn or returned to its maker.",
+}
+
+
+def contract_metadata(network, contract):
+    """The TZIP-16 metadata one contract is deployed with, for good."""
+    name, description = NAMES[network]
+    if contract == "collection":
+        return collection_metadata(name, description)
+    return plain_metadata("%s %s" % (name, contract), LINES[contract])
+
+
 def originate(args):
-    name, description = NAMES[args.network]
     scenario = "deploy_%s_%s" % (args.network, args.contract)
     sc = sp.test_scenario(scenario)
     admin, guardian = sp.address(args.admin), sp.address(args.guardian)
+    metadata = on_chain(contract_metadata(args.network, args.contract))
     if args.contract == "collection":
-        sc += collection.Collection(
-            admin, guardian, sp.address(args.payout),
-            on_chain(collection_metadata(name, description)),
-        )
+        sc += collection.Collection(admin, guardian, sp.address(args.payout), metadata)
     elif args.contract == "payout":
-        sc += payout.Payout(
-            admin, guardian, sp.key_hash(args.wallet),
-            on_chain(plain_metadata(name + " payout",
-                                    "Passes every sale and royalty on to the payout wallet.")),
-        )
+        sc += payout.Payout(admin, guardian, sp.key_hash(args.wallet), metadata)
     elif args.contract == "offers":
         sc += offers.Offers(
-            admin, guardian, sp.address(args.collection), sp.address(args.payout),
-            on_chain(plain_metadata(
-                name + " offers",
-                "Offers on the collection's artworks, listed or not: the tez waits here until the "
-                "offer is accepted, declined, withdrawn or returned to its maker.",
-            )),
+            admin, guardian, sp.address(args.collection), sp.address(args.payout), metadata
         )
     else:
-        sc += sale.Sale(
-            admin, guardian, sp.address(args.collection),
-            on_chain(plain_metadata(
-                name + " sale",
-                "Fixed-price sales of the collection, with a limit per wallet on each artwork.",
-            )),
-        )
+        sc += sale.Sale(admin, guardian, sp.address(args.collection), metadata)
     return scenario
 
 

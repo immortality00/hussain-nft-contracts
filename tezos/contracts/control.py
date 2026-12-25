@@ -1,6 +1,6 @@
 """Who controls a contract: an admin wallet and a guardian wallet.
 
-Used by all three contracts. The admin does the daily work. The guardian is
+Used by all four contracts. The admin does the daily work. The guardian is
 a second wallet, on another device, that can only vote on changes, stop all
 sales and remove a minter: it can never register, list, price or touch a
 token.

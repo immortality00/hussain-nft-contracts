@@ -6,8 +6,9 @@ minters, each added by both wallets' votes), beside the sale contract. It
 never touches the collection's rules: the floor, the edition, who may
 receive a copy are all checked by the collection on every purchase.
 
-An offer is made by a wallet (never a contract, so its tez can always go
-back to it), for at least the artwork's floor, and lasts at most 31 days.
+An offer is made by a wallet calling directly (never a contract, so its tez
+can always go back to it), for at least the artwork's floor, and lasts at
+most 31 days.
 It ends in one of five ways, and its tez goes only where that way says:
 - accepted by the admin, for a copy the collection still holds or an open
   edition still creating them (`accept_held`): this contract buys the copy
@@ -106,8 +107,12 @@ def offers():
             sp.cast(token_id, sp.nat)
             sp.cast(expiry, sp.timestamp)
             assert not self.data.paused, "SALES_PAUSED"
-            # Only a wallet: a contract might refuse its tez coming back.
-            assert sp.is_implicit_account(sp.sender).is_some(), "NOT_A_WALLET"
+            # Only a wallet calling directly: a contract might refuse its tez
+            # coming back, and in a call a contract makes, the sender is that
+            # contract and the source a wallet. This only refuses: the source
+            # gets no right. IS_IMPLICIT_ACCOUNT would also refuse the `tza`
+            # wallets that protocol Vienna adds, which can always be paid.
+            assert sp.sender == sp.source, "NOT_A_WALLET"
             edition = self.edition_(token_id)
             # The floor is never zero, so neither is an offer.
             assert sp.amount >= edition.floor, "BELOW_FLOOR"

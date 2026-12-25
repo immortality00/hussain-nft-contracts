@@ -16,11 +16,12 @@ own token metadata (`rights`, `rightsUri`).
 
 ## Tezos
 
-Four contracts, written in [SmartPy](https://smartpy.tezos.com) 0.25.2 on SmartPy's FA2 library.
+Four contracts, written in [SmartPy](https://smartpy.tezos.com) 0.25.3 on SmartPy's FA2 library.
 
 **Two wallets control every contract: an admin and a guardian** (`contracts/control.py`). The admin
 does the daily work. The guardian is a second wallet on another device. It can only vote on
-changes, stop all sales and remove a minter; it can never register, list, price or touch a token.
+changes, stop all sales, remove a minter and pass on tokens the payout contract was paid in, to the
+payout wallet only; it can never register, list, price or touch a token.
 Every change of who controls a contract (its admin, its guardian, a minter, the payout wallet) is
 decided by the two wallets' votes. Each wallet has its own vote and can only change its own:
 - both wallets vote for the same address: the change is approved at once, and nothing can cancel
@@ -59,9 +60,9 @@ and N copies of it make an edition.
   payout contract like a sale. The mark is set once and never cleared. It belongs to the token, so
   whoever holds the copy has the rights; `has_commercial_rights(token_id)` reads it.
 - **An artwork's metadata is final at registration.** Its link must be exactly `ipfs://` and the
-  file's raw CIDv1 (`bafkrei…`, 59 characters of a–z and 2–7, nothing after it), which depends on
-  the file's bytes alone, so each file has one link; no entry point can change it, and the same
-  link can't be registered twice, ever.
+  file's raw CIDv1 (`bafkrei…`, 59 characters of a–z and 2–7, the one after `bafkrei` a to h,
+  nothing after it), which depends on the file's bytes alone, so each file has one link; no entry
+  point can change it, and the same link can't be registered twice, ever.
 - An artwork registered by mistake can be **retired** while nothing has sold: its held copies are
   destroyed, so no copy is left anywhere. Its link stays used, so a corrected registration needs
   new metadata (hussain.art's carries its build time, so a rebuild always has a new link).
@@ -72,7 +73,8 @@ and N copies of it make an edition.
   UTF-8 text and an optional `ipfs://` or `https://` link per record.
 - Only listed minters (the sale contracts) can be named in a purchase or add the mark. Adding one
   is voted on like any change; removing one is immediate.
-- The contract's own metadata (TZIP-16) is stored on-chain and fixed at deployment.
+- The contract's own metadata (TZIP-16: its name, description and logo) is stored on-chain and fixed
+  at deployment (`deploy/metadata.py`, pinned by `tests/test_metadata.py`).
 - Transfers, operators and balances come from SmartPy's FA2 library, unchanged except that they
   refuse tez and no copy can be sent where it could never be moved again: the collection, the
   payout contract, or an address carrying an entrypoint (`tz1…%foo`), which no caller ever is.
@@ -111,8 +113,8 @@ can be added beside it later without touching any token.
 **Offers** (`contracts/offers.py`) is a replaceable sale contract beside the sale, voted in as a
 minter the same way. A collector offers a price for one copy of an artwork, listed or not, and the
 tez waits in this contract until the offer ends.
-- An offer is made by a wallet (never a contract, so its tez can always go back to it), for at
-  least the artwork's floor, and lasts at most 31 days.
+- An offer is made by a wallet calling directly (never a contract, so its tez can always go back to
+  it), for at least the artwork's floor, and lasts at most 31 days.
 - **The admin accepts** for a copy the collection still holds, or an open edition still creating
   them (`accept_held`): this contract buys the copy from the collection for exactly the offer,
   naming itself, so the collection checks the floor, hands the copy to the offer's maker and pays
@@ -152,37 +154,58 @@ tezos/.venv/bin/python -m pip install --require-hashes --only-binary :all: -r te
 tezos/.venv/bin/python tezos/run_tests.py
 ```
 
-To deploy, in this order (each needs the addresses of the ones before):
+Deploy one contract at a time, in this order (each needs the addresses of the ones before), with the
+same `--version` for all four:
 ```bash
-tezos/.venv/bin/python tezos/deploy/build.py payout --network shadownet --admin tz1… --guardian tz1… --wallet tz1…
-tezos/.venv/bin/python tezos/deploy/build.py collection --network shadownet --admin tz1… --guardian tz1… --payout KT1…
-tezos/.venv/bin/python tezos/deploy/build.py sale --network shadownet --admin tz1… --guardian tz1… --collection KT1…
-tezos/.venv/bin/python tezos/deploy/build.py offers --network shadownet --admin tz1… --guardian tz1… --collection KT1… --payout KT1…
-tezos/.venv/bin/python tezos/deploy/check.py --network shadownet tezos/deployments/shadownet-v2/collection
+tezos/.venv/bin/python tezos/deploy/build.py payout --network shadownet --version v6 --admin tz1… --guardian tz1… --wallet tz1…
+tezos/.venv/bin/python tezos/deploy/build.py collection --network shadownet --version v6 --admin tz1… --guardian tz1… --payout KT1…
+tezos/.venv/bin/python tezos/deploy/build.py sale --network shadownet --version v6 --admin tz1… --guardian tz1… --collection KT1…
+tezos/.venv/bin/python tezos/deploy/build.py offers --network shadownet --version v6 --admin tz1… --guardian tz1… --collection KT1… --payout KT1…
+```
+For each one, two checks before signing and one after (here the collection):
+```bash
+tezos/.venv/bin/python tezos/deploy/check.py --network shadownet tezos/deployments/shadownet-v6/collection
+tezos/.venv/bin/python tezos/deploy/verify.py --network shadownet --compiled tezos/deployments/shadownet-v6/collection.json
+tezos/.venv/bin/python tezos/deploy/verify.py --network shadownet --compiled tezos/deployments/shadownet-v6/collection.json --address KT1…
 ```
 1. `build.py` writes the exact code and starting storage to `tezos/deployments/<network>-<version>/`.
-   `--wallet` is the payout wallet; `--payout` is the payout contract.
-2. `check.py` has a public node typecheck them and measure the operation size.
+   `--wallet` is the payout wallet; `--payout` is the payout contract. It refuses an address with a
+   wrong letter.
+2. `check.py` has a public node typecheck the code and the starting storage, and measures the signed
+   operation. `verify.py` without `--address` checks that the contracts this build names are this
+   deployment's own: in the permanent collection a wrong payout address could never be corrected.
 3. In [smartpy.io/origination](https://smartpy.io/origination), turn on **JSON** in the
    contract's ⋯ menu and paste `<name>.storage.json` and `<name>.json`, then sign with the admin
    wallet. No key ever exists on disk. **Never paste the `.tz` text:** SmartPy rewrites pasted
    Michelson, so the deployed code would not match the build. A large contract freezes the page
    for a few minutes while it is sent to the wallet.
-4. Run `verify.py` on the new address before using it.
+4. Run `verify.py` on the new address before using it, and before building the next contract with
+   it. It compares the code and every entry of the starting storage, checks that nothing was sent
+   with the deployment, and does the same for the payout and collection contracts it names. It
+   succeeds only when every one of them was checked.
 5. Add the sale contract and the offers contract as minters: both wallets vote for each
-   (`propose_minter`), and each is added on its second vote. Until then collectors can't buy (the
+   (`propose_minter`), and each is added on its second vote (with one vote only, `confirm_minter`
+   adds it after 48 hours if the other wallet doesn't object). Until then collectors can't buy (the
    sale), and an offer can't be accepted for a copy the collection holds (offers). Anyone can name any minter in a
    purchase, so a new minter that makes purchases itself (an auction settling, a claim) must check
    in its `record` that the purchase is its own.
 6. **Replacing a sale contract: remove the old one as a minter** (`remove_minter`, either wallet,
    at once), then check that the collection's minters are only the contracts meant to sell. An
    old sale left as a minter still sells on its own rules, its limits per wallet included.
+7. **If the admin wallet is stolen: remove every minter with the guardian** (the sale and the
+   offers contracts), at once. Nothing the collection holds can then be sold, and one wallet alone
+   can't add a minter back in less than 48 hours. Pausing is not enough: the admin key resumes
+   sales. Then replace the admin on all four contracts with both wallets' votes, and vote the
+   minters back in. A stolen guardian can sell nothing: replace it the same way (SECURITY.md, "What
+   a stolen wallet can and can't do").
 
 ### Check a deployment
 
 Every deployment is tagged on the exact commit it was built from. Check out the tag, install the
 pinned SmartPy, rebuild each contract with `build.py` and the addresses in its
-`<name>.storage.json` (git should show no change), then compare it with the chain:
+`<name>.storage.json` (git should show no change), then compare it with the chain. Checking the
+offers contract checks the collection and the payout contract it names too. Their builds must be in
+the same folder: v3 to v5 were deployed in parts, so there it says which contract it couldn't check:
 
 ```bash
 tezos/.venv/bin/python tezos/deploy/verify.py --network shadownet \

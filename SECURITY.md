@@ -23,7 +23,7 @@ vulnerability**. Please don't open a public issue for anything that could put co
   both wallets' votes for the same address, or one wallet's vote and 48 hours in which the other
   wallet can object. Each wallet can only change its own vote. Every vote emits an event, and
   hussain.art alerts the owner on each one.
-- **hussain.art's part is built.** Every 2 minutes the site reads the three contracts' events and,
+- **hussain.art's part is built.** Every 2 minutes the site reads the contracts' events and,
   once their block is final, alerts the owner by push and email: each vote, objection, new wallet or
   minter and pause or resume of all sales on its own, every artwork change and sale in one summary
   per check (since 2026-12-02). It shows only what it registered and wrote itself (the rules below).
@@ -53,7 +53,9 @@ vulnerability**. Please don't open a public issue for anything that could put co
   collector;
 - accept an offer for a copy the collection holds (never below its floor, the money going to the
   payout wallet), decline offers (their tez goes back to their makers), and record an artwork's
-  royalty for offers, once: a thief could record a lower one for an artwork that has none yet;
+  royalty for offers, once, at most 25%: a thief could record a wrong one, lower or higher than its
+  metadata promises, for an artwork that has none yet. It decides only how a holder's accepted offer
+  is shared between the holder and the payout wallet;
 - vote for a new admin, guardian, minter or payout wallet, which is ready after 48 hours unless
   the guardian objects. Even a sale contract added that way can't sell a copy for less than its
   floor, and the payment still goes to the payout wallet.
@@ -79,8 +81,11 @@ wallet with both, then accept with the new one.
 - **A thief with one wallet's key can repeat instant nuisances until that wallet is replaced**
   (with both wallets, at once): pausing all sales, removing the sale contract as a minter (both
   wallets' votes bring it back at once), or, with the admin key, listing at the floor and
-  resuming sales the guardian paused. The guardian's lasting stop is removing the sale contract
-  as a minter: one wallet alone can't add it back in less than 48 hours.
+  resuming sales the guardian paused. The guardian's lasting stop is removing **every** minter,
+  the sale contract and the offers contract: no held copy can then be sold and no new one created,
+  and one wallet alone can't add a minter back in less than 48 hours. (A collector can still accept
+  an offer for their own copy, which needs no minter.) With only the sale contract removed, a stolen
+  admin key could still sell held copies, at no less than their floors, by accepting offers.
 - **Completing an admin or guardian change voids every other open vote and approval**, on every
   kind of change, even one both wallets approved. The wallets vote again for anything still
   wanted. This keeps a decision from outliving the wallets that made it.
@@ -98,8 +103,11 @@ wallet with both, then accept with the new one.
   purchase or a marketplace's royalty payment. Nothing in the payout contract refuses a payment,
   but like any operation one still needs enough gas. hussain.art alerts the owner when the payout
   wallet, the admin wallet or the guardian holds under 1 tez.
-- **The admin of each contract is separate.** Changing wallets means changing all three
-  contracts; hussain.art will do it in one signature per wallet.
+- **An offer can go back to a maker who has emptied their wallet since.** Returning the tez creates
+  that account again, so whoever declines or returns the offer pays about 0.064 tez, and their
+  operation must allow that storage (wallets work it out themselves). The tez is never stuck.
+- **The admin of each contract is separate.** Changing wallets means changing all four
+  contracts; hussain.art does it in one signature per wallet.
 - **Fixed-price sales are first come, first served.** A bot can buy as fast as anyone, up to the
   listing's limit per wallet (OpenTezos flaw 6). This is accepted for fixed-price editions.
 - **The limit per wallet counts addresses, not people.** One person with several wallets buys up
@@ -160,10 +168,12 @@ wallet with both, then accept with the new one.
 - **A commercial price can outlive its use.** If another minter adds the mark, the sale contract
   keeps that token's commercial price until the admin removes it; buying the rights then fails as
   a whole, and nothing is paid.
-- **A copy can still be sent to the sale contract, or to any other address that can never move
-  it** (a mistyped one), as FA2 allows. That is its owner's choice, like burning it. Purchases
-  for the collection, the payout contract, any sale contract it accepts (its minters) or an address
-  carrying an entrypoint, and transfers to the first two or the last, are refused.
+- **A copy can still be sent to the sale or offers contract, or to any other address that can
+  never move it** (a mistyped one), as FA2 allows. That is its owner's choice, like burning it;
+  hussain.art refuses such a recipient. The collection can't: a later auction contract may need to
+  hold a copy until its auction ends. Purchases for the collection, the payout contract, any sale
+  contract it accepts (its minters) or an address carrying an entrypoint, and transfers to the
+  first two or the last, are refused.
 - **Marketplaces show only the fixed token metadata.** It says that commercial rights, when
   bought, are recorded on-chain; the mark itself is read from the contract
   (`has_commercial_rights`, or the `edition` view), which is what hussain.art shows.
@@ -172,6 +182,11 @@ wallet with both, then accept with the new one.
   offer's tez back to its maker, who can make it again.
 - **An expired offer's tez stays in the offers contract until someone returns it.** Anyone can,
   at once and for free beyond the network fee; hussain.art shows its maker "Get your tez back".
+- **Protocol Vienna's `tza` wallets** (expected in February 2027) can buy, hold, send, offer and be
+  paid like any wallet, and the admin and guardian can move to one. The payout wallet can't: it is
+  stored as a key hash, which a `tza` address isn't. A wallet upgraded in place keeps its address.
+  The collection refuses a recipient whose packed address isn't 28 bytes; `tza` addresses are 28, and
+  an address type with another length, if one ever comes, would be refused.
 - **An artwork's royalty for offers is recorded once and never changes**, like its metadata. A
   wrong figure can't be corrected; hussain.art records it in the same approval as the
   registration, from the same field as the metadata.
@@ -316,15 +331,65 @@ Opus also traced the compiled code: `buy`'s three operations run as hand-over, p
 `burn_held_` is a lambda using `SELF_ADDRESS`, which Michelson allows there; supply always equals the
 sum of balances.
 
-### Round 7: the offers contract and the payout contract's token forwarding, not reviewed yet
+### Round 7: Claude Opus, Sonnet and Haiku, ChatGPT and Gemini, on the whole code before mainnet
 
-`offers.py` and `forward_fa12` / `forward_fa2` have been tested, not reviewed by another model. The
-round runs before anything goes to mainnet, with the brief in
-[tezos/review/PROMPT.md](tezos/review/PROMPT.md); until then the offers contract is on Shadownet
-only, holding test tez.
+The last round before mainnet, on every file: new to a review were the offers contract, the payout
+contract's token forwarding, `offer`'s `sender == source` check (in place of `IS_IMPLICIT_ACCOUNT`,
+which would refuse protocol Vienna's `tza` wallets) and the metadata each contract is deployed with.
+**Nothing critical or high was found, and nothing medium in a contract.** The Claude reviewers read it
+first; `register`'s link check is the one thing their findings changed in what a contract does. ChatGPT
+and Gemini then read the final code to the end, SmartPy's FA2 library included, and found nothing to
+change in a contract. ChatGPT also compiled it and ran the tests itself; its findings, none above
+medium, are in the tools that build and check a deployment.
 
-Before it: each safeguard broken on purpose, 36 ways. 8 got past the first tests, all in the offers
-contract: the seven checks in `record`, and `return_expired` refusing tez. `test_offers_record` was
-written for `record` (a stand-in collection that reports a purchase with one detail changed: the
-buyer, token, recipient, quantity, commercial rights, price, or tez attached) and `test_offers`
-gained the other; every one of the 36 is now caught.
+Before it: each safeguard broken on purpose, 36 ways, in the new code. 8 got past the first tests, all
+in the offers contract: the seven checks in `record`, and `return_expired` refusing tez.
+`test_offers_record` was written for `record` (a stand-in collection that reports a purchase with one
+detail changed: the buyer, token, recipient, quantity, commercial rights, price, or tez attached) and
+`test_offers` gained the other; every one is now caught. After it: 12 more, for the fixes below and the
+deployment's metadata, then 33 in the deployment tools and that metadata after ChatGPT's findings, all
+caught.
+
+Opus wrote its own interpreter for the compiled Michelson, apart from SmartPy, and a model of the
+brief's twelve rules, and compared the two: 1,515 exact calls on every entry point, about 22,500
+random groups of calls (contracts that call back when paid among them) and 200,000 random voting
+steps. No difference was the contracts' fault. It then changed every check, comparison and number in
+the compiled code, one at a time, 334 ways: its calls caught 298, another check still refused 4, and
+32 made no difference anyone can reach. After the fixes, the same calls (1,542 with the new link
+rule) and fresh random runs passed on the final build, whose compiled code differs from the one it
+read only in `register`'s link check.
+
+SmartPy 0.25.3 (the only change to the compiler since v5: a coverage report; it builds the four
+contracts byte for byte as 0.25.2 did) shows which contract lines the tests reach: every
+one but four that nothing can reach (the FA2 library's refusals for other transfer policies, and its
+answer to a supply lower than the copies it counts), once the guardian's own objection, until then
+only tested being refused, was tested going through.
+
+| Finding | Severity | Found by | What was done |
+|---|---|---|---|
+| `register` accepted a link whose character after `bafkrei` isn't a to h. That character ends the hash's length, 32 bytes; any other declares 33 to 35, so the link leads to no file and the artwork's metadata would be broken for good. Only the admin registers, and hussain.art works the link out from the file's bytes, so it took a typo or another tool | Low | Sonnet | Fixed in the permanent collection: a to h only. `test_register` |
+| With only the sale contract removed as a minter, a stolen admin key could still sell held copies, at no less than their floors, by accepting offers | Low (this document) | Sonnet | The guardian's lasting stop is removing every minter: Known limits, README step 7 |
+| Removing every minter still lets a collector accept an offer for their own copy | Note (this document) | Opus | Said so in Known limits: that sale is the collector's, with the royalty paid. Nothing the collection holds can be sold |
+| A thief with the admin key can record a royalty for offers higher than an artwork's metadata promises, not only a lower one, when the artwork has none yet: a holder accepting an offer gets less, the difference going to the payout wallet | Note (this document) | Opus | Reworded above. hussain.art records it in the registration's own approval, so an artwork minted there is never without one |
+| `verify.py` didn't check that a contract was deployed empty: tez sent with the deployment could never leave | Note | Sonnet | It checks it |
+| `verify.py` didn't notice a delegate set with the deployment, which nothing could ever change | Note | Opus | It refuses one |
+| `verify.py` compared a deployment with its build only, so a mistyped payout address in the permanent collection, typed the same way in both, would pass and every sale would go to another contract for good | Note | Sonnet | It follows the payout and collection contracts a deployment names, and checks them against this deployment's own builds. Tried on Shadownet, with a wrong contract too |
+| A later minter must not trust a list of balances because the collection sent it: anyone can have `balance_of` send one | Note | Sonnet | Rule added to `minters.py` |
+| Nothing checks again, when a new admin or guardian takes over, that it doesn't hold the other role | Low | Haiku | It can't: taking one role voids every vote and approval on the other. Tested now on all four contracts (`never_both`) |
+| `offer_accepted` names the collection as seller, and no royalty, when the admin accepts an offer | Low | Haiku | Kept: the copy was the collection's, and the whole amount goes to the payout contract, like any purchase |
+| `decline` and `return_expired` take lists of any length | Note | Haiku | Kept: only the caller pays for a long one, and nothing shared is read through |
+| A copy can be sent to the sale or offers contract, which can never move it | Note | Haiku | Kept, with the reason under Known limits: a later auction contract may need to hold a copy. hussain.art refuses both as recipients (it didn't refuse the offers contract until now) |
+| A comment said the minter list includes the admin and the guardian | Low | Haiku | Reworded |
+| Returning an offer to a maker who has emptied their wallet pays about 0.064 tez to create that account again, and the operation must allow the storage | Note (this document) | Gemini | Added to Known limits. The contract refuses nothing here, and the tez always goes back |
+| A burned balance stays in the ledger as 0 instead of being removed | Note | Gemini | Kept: SmartPy's library does the same on every transfer, and every check reads a missing entry and a 0 alike |
+| `build.py` refuses tz4 wallets, which the contracts would accept | Note | Gemini | Kept: the wallets here are tz1, and the refusal catches a mistyped address |
+| `verify.py` ended as a success when a contract it follows had no build to compare with: it only printed "NOT CHECKED" | Medium (deployment tools) | ChatGPT | It succeeds only when every contract was checked. `test_deploy_tools` |
+| `verify.py` checked each address once: one address given as both the payout and the collection contract passed, and two contracts could name different payout contracts | Medium (deployment tools) | ChatGPT | Each contract is checked as what it is named, and every contract must name the same ones. It can also run before a contract is deployed, on the contracts its build names. `test_deploy_tools` |
+| `build.py` looked only at an address's first letters, and `verify.py` ignored an entry point after an address read from storage | Medium (deployment tools) | ChatGPT | An address must be plain, every letter right (`deploy/addresses.py`). A node refuses a mistyped one too, so none could have been deployed |
+| `check.py` measured the operation without its signature, and had a node typecheck the code but not the starting storage | Low (deployment tools) | ChatGPT | It does both now. Signed, the collection's deployment is 30,218 of 32,768 bytes |
+| `verify.py` read at most 10,000 entries of a starting big map without noticing more, and one of its checks was an `assert`, which Python can run without | Low (deployment tools) | ChatGPT | It stops in both cases. A starting big map here has two entries at most |
+| `test_metadata` compared the permanent statement with the very constant it is written from, so a changed word passed | Low (tests) | ChatGPT | The whole text each mainnet contract stores is pinned by its hash |
+| The README's deployment commands mixed two versions | Note | ChatGPT | Rewritten |
+| `logo.png` was missing from the copy it read, so `test_metadata` failed there | Note | ChatGPT | Only from that copy: it is in the repository, and the test works its link out again from the file |
+| Some rules hold under conditions: an exact price depends on the sale contract named, the two wallets on acting within 48 hours, a long list on the gas its caller pays, an offer's royalty on being recorded as the metadata says | Note | ChatGPT | All four are stated above. The floors, and the payment to the payout contract, hold whichever sale contract is named |
+| It advises a professional audit before mainnet | Note | ChatGPT | The owner's choice since the start is no paid audit (above) |

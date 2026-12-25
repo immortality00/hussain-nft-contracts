@@ -55,10 +55,11 @@ def collection():
     import fa2_no_tez
     import minters
 
-    # Minters includes the admin and guardian (control.Control). The FA2
-    # library's optional get_balance_of view is left out: wallets, explorers and
-    # marketplaces read the ledger, and without it the contract fits in one
-    # operation (balance_of, the standard's entry point, stays).
+    # The Minters class brings the admin's and guardian's votes with it
+    # (control.Control). The FA2 library's optional get_balance_of view is left
+    # out: wallets, explorers and marketplaces read the ledger, and without it
+    # the contract fits in one operation (balance_of, the standard's entry
+    # point, stays).
     class Collection(
         minters.Minters,
         fa2_no_tez.NoTezFungible,
@@ -97,17 +98,21 @@ def collection():
             self.only_admin_()
             # Metadata must be an IPFS link (its content can never change) to the
             # raw sha2-256 CIDv1 of the file and nothing else: "ipfs://bafkrei",
-            # 52 characters of a-z and 2-7, no path, the last one with its two
-            # unused bits zero. That link depends on the file's bytes alone, so
-            # the same file has one link and can't be registered twice.
+            # 52 characters of a-z and 2-7, no path, the first one a to h (it
+            # carries the last two bits of the hash's length, both zero) and the
+            # last one with its two unused bits zero. That link depends on the
+            # file's bytes alone, so the same file has one link and can't be
+            # registered twice.
             ipfs_raw_cid = sp.bytes("0x697066733a2f2f6261666b726569")
             assert sp.slice(0, 14, metadata_uri) == sp.Some(ipfs_raw_cid), "NOT_IPFS"
             assert sp.len(metadata_uri) == 66, "BAD_URI"
+            first = sp.slice(14, 1, metadata_uri).unwrap_some()
+            assert first >= sp.bytes("0x61") and first <= sp.bytes("0x68"), "BAD_URI"
             last = sp.slice(65, 1, metadata_uri).unwrap_some()
             canonical = {sp.bytes("0x61"), sp.bytes("0x65"), sp.bytes("0x69"), sp.bytes("0x6d"),
                          sp.bytes("0x71"), sp.bytes("0x75"), sp.bytes("0x79"), sp.bytes("0x34")}
             assert last in canonical, "BAD_URI"
-            for i in range(14, 65):
+            for i in range(15, 65):
                 c = sp.slice(i, 1, metadata_uri).unwrap_some()
                 is_letter = c >= sp.bytes("0x61") and c <= sp.bytes("0x7a")
                 is_digit = c >= sp.bytes("0x32") and c <= sp.bytes("0x37")

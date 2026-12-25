@@ -70,8 +70,13 @@ def test_register():
     sc.h3("One link per file: the bare raw CID, nothing after it, base32 characters only")
     for bad in (CID[:58], CID + "/", CID + "?x", CID + "#x", CID + "/" + "a" * 189,
                 CID[:-1] + "A", CID[:-1] + "1", CID[:-1] + "/", CID[:-1] + "5", CID[:-1] + "7",
-                CID[:20] + "B" + CID[21:]):
+                CID[:20] + "B" + CID[21:], CID[:8] + "`" + CID[9:], CID[:57] + "{" + CID[58:],
+                CID[:30] + "8" + CID[31:], CID[:30] + "1" + CID[31:]):
         try_register(env, uri=utf8("ipfs://" + bad), cap=1, _valid=False, _exception="BAD_URI")
+    sc.h3("The character after bafkrei ends the hash's length, 32: only a to h can stand there")
+    for bad in "iz27`A":
+        try_register(env, uri=utf8("ipfs://" + CID[:7] + bad + CID[8:]), cap=1, _valid=False,
+                     _exception="BAD_URI")
     sc.h3("The same file's dag-pb CID is another link to it, so it is refused")
     try_register(env, uri=utf8("ipfs://bafybei" + CID[7:]), cap=1, _valid=False,
                  _exception="NOT_IPFS")
