@@ -295,6 +295,40 @@ took the 3 tez back whole through hussain.art (`return_expired`). After every st
 contract held exactly its open offers, and at the end nothing. No other contract kept any tez, and
 no copy was left with the offers contract as its operator.
 
+**Shadownet test of v6, 2026-12-25 to 28: the rehearsal for mainnet.** `verify.py` succeeds for all
+four contracts, and a clean copy of the tagged commit rebuilds every file identically. Both wallets
+voted the sale and the offers contract in as minters. A 1/1 offering its commercial rights, an
+edition of 5 and an open edition were registered, each with its royalty for offers in the same
+approval, and objkt showed the collection with its name, logo and statement, and all three artworks,
+before anyone bought. A collector bought one copy, two artworks in one operation group, and the 1/1
+with its rights for exactly its price and commercial price (3 + 5 tez). One offer was accepted for a
+held copy, one was withdrawn whole, and one of 4 tez was accepted by a holder: 3.6 tez to them, the
+10% royalty, 0.4 tez, to the payout contract. A copy listed on objkt for 5 tez was bought through
+hussain.art: 4 tez to its seller, 0.25 to objkt, and the royalty and referral bonus, 0.75, to the
+payout contract. An objkt offer of 5 oXTZ, objkt's wrapped tez, was accepted by the 1/1's holder; its
+0.5 oXTZ royalty stayed in the payout contract until the guardian sent it on (`forward_fa12`), which
+can only send to the payout wallet. In a drill for a stolen admin wallet, the guardian paused both
+selling contracts and removed both as minters, and then both wallets voted them back in. Last, a
+wallet never used before bought through the Kukai app on an iPhone: one copy, then two artworks in
+one approval, and it made an offer and withdrew it whole. No contract kept any tez.
+
+| On v6 | Fee (tez) | Storage (tez) |
+|---|---|---|
+| Vote for a minter (the second wallet's vote adds it) | 0.0005–0.0051 | 0.028 for the first vote |
+| Register an artwork and record its royalty, in one group | 0.0054–0.0070 | 0.108–0.130 |
+| List it | 0.0051 | 0.022 |
+| List a 1/1 with its commercial price, in one group | 0.0110 | 0.039 |
+| Buy | 0.0014–0.0023 | 0.016–0.034 the first time a wallet buys that artwork |
+| Two purchases in one group | 0.0025–0.0028 | as above, for each |
+| Make an offer | 0.0051 | 0.0275, or none in the place of an offer that has ended |
+| Withdraw an offer | 0.0007 | none |
+| Accept an offer for a held copy | 0.0015 | 0.017 when its maker holds no copy yet |
+| Accept an offer for one's own copy | 0.0019 | 0.017 when its maker holds no copy yet, and 0.017 once for the operator entry |
+| Buy a collector's listing on objkt's marketplace | 0.0020 | 0.017 when the buyer holds no copy yet |
+| Send on a royalty paid in wrapped tez | 0.0007 | 0.019 the first time |
+| Pause or resume the sale and the offers, in one group | 0.0005 | none |
+| Remove a minter | 0.0004 | none |
+
 | On v5 | Fee (tez) | Storage (tez) |
 |---|---|---|
 | Record an artwork's royalty, on its own | 0.0066 | 0.017 |
@@ -327,6 +361,8 @@ no copy was left with the offers contract as its operator.
 
 Deploying all three cost about 13.4 tez (the collection 7.97), paid once. The v3 sale cost 3.36
 tez. The v4 collection cost 7.66 tez and its sale 3.16 tez. The offers contract cost 3.70 tez.
+The four v6 contracts cost 17.22 tez together (payout 2.60, collection 7.71, sale 3.18, offers 3.73),
+fees included.
 
 ### Security
 
