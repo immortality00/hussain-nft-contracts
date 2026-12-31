@@ -19,7 +19,7 @@ own token metadata (`rights`, `rightsUri`).
 Four contracts, written in [SmartPy](https://smartpy.tezos.com) 0.25.3 on SmartPy's FA2 library.
 
 **Two wallets control every contract: an admin and a guardian** (`contracts/control.py`). The admin
-does the daily work. The guardian is a second wallet on another device. It can only vote on
+does the daily work. The guardian is a second wallet, meant for another device. It can only vote on
 changes, stop all sales, remove a minter and pass on tokens the payout contract was paid in, to the
 payout wallet only; it can never register, list, price or touch a token.
 Every change of who controls a contract (its admin, its guardian, a minter, the payout wallet) is
@@ -174,11 +174,13 @@ tezos/.venv/bin/python tezos/deploy/verify.py --network shadownet --compiled tez
 2. `check.py` has a public node typecheck the code and the starting storage, and measures the signed
    operation. `verify.py` without `--address` checks that the contracts this build names are this
    deployment's own: in the permanent collection a wrong payout address could never be corrected.
-3. In [smartpy.io/origination](https://smartpy.io/origination), turn on **JSON** in the
+3. With a wallet in the browser: in [smartpy.io/origination](https://smartpy.io/origination), turn on **JSON** in the
    contract's ⋯ menu and paste `<name>.storage.json` and `<name>.json`, then sign with the admin
    wallet. No key ever exists on disk. **Never paste the `.tz` text:** SmartPy rewrites pasted
    Michelson, so the deployed code would not match the build. A large contract freezes the page
-   for a few minutes while it is sent to the wallet.
+   for a few minutes while it is sent to the wallet. With a wallet app on a phone, that page took
+   the connection for another network (2026-12-31), so the mainnet contracts went from a small local
+   page that sends the app the same two files, read as they are, in one operation with no tez in it.
 4. Run `verify.py` on the new address before using it, and before building the next contract with
    it. It compares the code and every entry of the starting storage, checks that nothing was sent
    with the deployment, and does the same for the payout and collection contracts it names. It
@@ -214,6 +216,7 @@ tezos/.venv/bin/python tezos/deploy/verify.py --network shadownet \
 
 | Network | Tag | Date | SmartPy | Payout | Collection | Sale | Offers |
 |---|---|---|---|---|---|---|---|
+| **Mainnet** | `tezos-mainnet-v1` | 2026-12-31 | 0.25.3 | `KT1Myixw9cBoNaxZZAsaw6Q99jAkWjyXiVuo` | `KT198XrVhAsJvdkDLLsCamEDFKZbh63VkTJ5` | `KT1Ld3swq4RtoG71fFsRd5KstwaSHMc9dYJS` | `KT1S6vHT4xSpWNQpNchCAcMr9QU4PkR7a6j4` |
 | Shadownet | `tezos-shadownet-v1` | 2026-11-06/07 | 0.25.1 | `KT1BQMafNM1H67Tf4m7EtrAjsr1d3PvH9v3F` | `KT1CuxLwWSWuHysExf2GYJ3272xg7VnhoZdY` | `KT1R5nwPWnZivkF9W1qE1eEhfN7tgWrGNsdm` | none |
 | Shadownet | `tezos-shadownet-v2` | 2026-11-15 | 0.25.2 | `KT1MMHoyb2hmQet7FcSJ9UvMqDtXf8PEuyPT` | `KT19Dsj3JFbFcAujxgmLSiTuT2TxH7WHqyJx` | `KT1FJAwejtFW4z8V81LBCkuMBDuBRdJU3b73` | none |
 | Shadownet | `tezos-shadownet-v3` | 2026-12-12 | 0.25.2 | v2's | v2's | `KT1BiUWBX5X6ZnhxMZeg5U21B5Z2ehb3Brgd` | none |
@@ -221,8 +224,12 @@ tezos/.venv/bin/python tezos/deploy/verify.py --network shadownet \
 | Shadownet | `tezos-shadownet-v5` | 2026-12-23 | 0.25.2 | v2's | v4's | v4's | `KT1THtX6ePLrr7HzmsMFNG1H7cHNxAzGfKeW` |
 | Shadownet | `tezos-shadownet-v6` | 2026-12-25 | 0.25.3 | `KT1XoSkVVZVZFrrkCHNMDghGSeaRf6ar33Hn` | `KT1EHQxNvX3x6AZFswgsdKrBUdcQZFgTSdFs` | `KT1HjKRSG1RHakNzZctea8GCmB3m6LxHqKnX` | `KT1KvahtJiMQ4rYiex9n8tcLfVurdMVKPR44` |
 
-v1 has no commercial rights and accepts copies sent to an address carrying an entrypoint; v2
-replaces it. v3 is a new sale contract only, with the limit per wallet: the payout contract and
+**These four mainnet contracts are the collection.** Their code is v6's, byte for byte; only the
+starting storage differs: the wallets, the contracts each one names, and the permanent text without
+its test wording. The Shadownet ones are tests.
+
+On Shadownet, v1 has no commercial rights and accepts copies sent to an address carrying an
+entrypoint; v2 replaces it. v3 is a new sale contract only, with the limit per wallet: the payout contract and
 the collection are v2's, and the v2 sale is no longer a minter.
 v4 is a new collection and its sale contract: registering an artwork creates its copies, held by
 the collection (the edition's cap, or one copy of an open edition), so it shows on marketplaces and
@@ -234,6 +241,11 @@ v6 is the final code, all four contracts deployed anew, and mainnet gets the sam
 contract passes on royalties paid in tokens, registering refuses a metadata link that leads to no
 file, only a wallet calling directly can make an offer, and each contract carries its permanent
 name, statement and logo.
+
+**Mainnet, 2026-12-31.** The four contracts were deployed one at a time from the admin wallet, each
+after `verify.py` had checked the one before: every one runs its build with exactly its starting
+storage, and nothing was sent with any of them. They cost 17.20 tez together (payout 2.59,
+collection 7.71, sale 3.18, offers 3.72), fees included.
 
 **Shadownet test, 2026-11-07.** `verify.py` matches all three contracts. A 1/1, an edition of 10
 and an open edition were registered. A listing below the floor and purchases at the wrong amount

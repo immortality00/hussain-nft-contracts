@@ -2,6 +2,8 @@
 .env*
 *.key
 *.secret
+*.tez
+*recovery-codes*
 
 # Python
 .venv/
